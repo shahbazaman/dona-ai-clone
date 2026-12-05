@@ -1,6 +1,7 @@
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
 import { connectDb } from './config/db.js';
+import { allowedOrigins, env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { limits } from './middleware/rateLimit.js';
 import { requestId } from './middleware/requestId.js';
@@ -27,6 +28,40 @@ export function createApp(): Express {
     connectDb().then(() => next(), next);
   });
   app.use('/api', buildRouter());
+  // Vercel Services ignores Vite SPA rewrites on sub-routes; serve cached frontend /index.html for client navigation/refreshes.
+  if (process.env.VERCEL) {
+    const SPA_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    const STATIC_EXT_RE = /\.(?:js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|txt|xml|json)$/i;
+    let spaCache: { html: string; exp: number; origin: string } | undefined;
+    app.get(/^\/(?!api(?:\/|$)).*/, async (req, res, next) => {
+      if (STATIC_EXT_RE.test(req.path)) return next();
+      try {
+        const host = String(req.get('host') ?? '').toLowerCase();
+        const trustedHosts = new Set([
+          ...allowedOrigins().map((u) => { try { return new URL(u).host.toLowerCase(); } catch { return ''; } }),
+          String(process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '').toLowerCase(),
+          String(process.env.VERCEL_URL ?? '').toLowerCase(),
+        ].filter(Boolean));
+        const origin = host && trustedHosts.has(host) ? `https://${host}` : env().FRONTEND_URL;
+        if (!spaCache || spaCache.origin !== origin || Date.now() > spaCache.exp) {
+          const r = await fetch(`${origin}/index.html`);
+          if (!r.ok) return next();
+          spaCache = { html: await r.text(), exp: Date.now() + 60_000, origin };
+        }
+        res.setHeader('Content-Security-Policy', SPA_CSP);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.status(200).type('html').send(spaCache.html);
+      } catch {
+        if (spaCache?.html) {
+          res.setHeader('Content-Security-Policy', SPA_CSP);
+          res.setHeader('Cache-Control', 'no-cache');
+          res.status(200).type('html').send(spaCache.html);
+          return;
+        }
+        next();
+      }
+    });
+  }
   app.use(notFoundHandler, errorHandler);
   return app;
 }

@@ -25,6 +25,18 @@
       }
     },
     {
+      "source": "/",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/index.html",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
       "source": "/assets/(.*)",
       "destination": {
         "service": "frontend"
@@ -37,8 +49,10 @@
       }
     },
     {
-      "source": "/((?!api/|assets/|favicon\\.svg).*)",
-      "destination": "/index.html"
+      "source": "/(.*)",
+      "destination": {
+        "service": "backend"
+      }
     }
   ],
   "headers": [
