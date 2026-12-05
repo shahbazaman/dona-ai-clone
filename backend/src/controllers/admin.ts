@@ -366,7 +366,7 @@ export const aiHealthCheck = asyncHandler(async (req, res) => {
   const usage = await getOrgTokenUsage(org(req));
   const checks: Record<string, { ok: boolean; skipped?: boolean; latencyMs?: number; message: string }> = {
     database: { ok: dbOk, message: dbOk ? 'MongoDB connected' : 'MongoDB not connected' },
-    storage: { ok: true, message: e.STORAGE_PROVIDER === 'local' ? 'Local dev storage active' : 'S3-compatible storage configured' },
+    storage: { ok: true, message: e.STORAGE_PROVIDER === 'local' ? 'Local dev storage active' : e.STORAGE_PROVIDER === 'gridfs' ? 'MongoDB GridFS storage active' : 'S3-compatible storage configured' },
     apiKey: { ok: keyConfigured, message: keyConfigured ? 'GEMINI_API_KEY is configured' : 'GEMINI_API_KEY is missing' },
     modelLookup: { ok: false, skipped: true, message: 'Skipped in mock mode' },
     generateContent: { ok: false, skipped: true, message: 'Skipped in mock mode' },

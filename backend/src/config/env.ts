@@ -18,7 +18,7 @@ const schema = z
     FRONTEND_URL: z.string().min(1).default(() => vercelOrigin() ?? 'http://localhost:5173'),
     BACKEND_URL: z.string().default(() => vercelOrigin() ?? 'http://localhost:4000'),
     REDIS_URL: z.string().optional(),
-    STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
+    STORAGE_PROVIDER: z.enum(['local', 's3', 'gridfs']).default('local'),
     STORAGE_BUCKET: z.string().optional(),
     STORAGE_ACCESS_KEY: z.string().optional(),
     STORAGE_SECRET_KEY: z.string().optional(),
@@ -47,7 +47,7 @@ const schema = z
       need(!v.STORAGE_SECRET_KEY, 'STORAGE_SECRET_KEY', 'required when STORAGE_PROVIDER=s3');
     }
     if (v.NODE_ENV === 'production') {
-      need(v.STORAGE_PROVIDER === 'local', 'STORAGE_PROVIDER', 'use s3 in production (local disk is development only)');
+      need(v.STORAGE_PROVIDER === 'local', 'STORAGE_PROVIDER', 'use s3 or gridfs in production (local disk is development only)');
       need(v.AI_MODE === 'mock', 'AI_MODE', 'mock AI is not allowed in production');
       need(!v.REDIS_URL, 'REDIS_URL', 'required in production (BullMQ queue)');
       need(v.FRONTEND_URL.includes('*'), 'FRONTEND_URL', 'wildcard origins are not allowed in production');

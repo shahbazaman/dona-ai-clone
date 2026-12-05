@@ -1,9 +1,12 @@
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Request, Response } from 'express';
 import { AIAnalysis, Device, DeviceLicence, Recording, Transcript } from '../models/index.js';
 import * as rs from '../services/recordingService.js';
 import { reprocess as reprocessJob } from '../queue/queue.js';
+import { GridFsStorage } from '../services/storage/gridfs.js';
 import { LocalStorage } from '../services/storage/local.js';
 import { storage } from '../services/storage/index.js';
 import { verifyLocal } from '../services/storage/signing.js';
@@ -68,30 +71,45 @@ export const history = asyncHandler(async (req, res) => {
   ok(res, items);
 });
 
-// ---------- local dev storage (signed URLs) ----------
+// ---------- local / GridFS signed-URL storage ----------
 export const localPut = asyncHandler(async (req, res) => {
   const claims = verifyLocal(String(req.params.token), 'put'); if (!claims) throw forbidden('Upload link is invalid or expired');
-  const st = storage(); if (!(st instanceof LocalStorage)) throw notFound();
+  const st = storage();
+  if (!(st instanceof LocalStorage) && !(st instanceof GridFsStorage)) throw notFound();
   const declared = Number(req.header('content-length') ?? 0);
   if (!declared || (claims.size && declared !== claims.size) || declared > env().MAX_UPLOAD_MB * 1048576) throw tooLarge('Upload size does not match what was requested');
+  const src: Readable = Buffer.isBuffer(req.body) ? Readable.from(req.body) : req;
+  if (st instanceof GridFsStorage) {
+    await st.writeFromReadable(claims.key, src, declared);
+    res.status(200).json({ success: true });
+    return;
+  }
   await st.ensureDir(claims.key);
   const dest = st.pathFor(claims.key);
   let received = 0;
   await new Promise<void>((resolve, reject) => {
     const out = createWriteStream(dest, { mode: 0o600 });
-    req.on('data', (c: Buffer) => { received += c.length; if (received > declared) { req.destroy(); out.destroy(); reject(tooLarge('Upload larger than declared')); } });
-    req.pipe(out); out.on('finish', resolve); out.on('error', reject); req.on('error', reject);
+    src.on('data', (c: Buffer) => { received += c.length; if (received > declared) { src.destroy(); out.destroy(); reject(tooLarge('Upload larger than declared')); } });
+    src.pipe(out); out.on('finish', resolve); out.on('error', reject); src.on('error', reject);
   }).catch(async (e) => { await rm(dest, { force: true }); throw e; });
   res.status(200).json({ success: true });
 });
 export const localGet = asyncHandler(async (req, res) => {
   const claims = verifyLocal(String(req.params.token), 'get'); if (!claims) throw forbidden('Link is invalid or expired');
-  const st = storage(); if (!(st instanceof LocalStorage)) throw notFound();
+  const st = storage();
+  if (!(st instanceof LocalStorage) && !(st instanceof GridFsStorage)) throw notFound();
+  const meta = await st.head(claims.key); if (!meta) throw notFound();
   const head = await st.readHead(claims.key, 32).catch(() => null); if (!head) throw notFound();
   const kind = sniffAudio(head);
   res.setHeader('Content-Type', kind ? MIME_BY_KIND[kind] : 'application/octet-stream');
+  res.setHeader('Content-Length', String(meta.size));
   res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', `inline; filename="${(claims.name ?? 'recording').replace(/["\\\r\n]/g, '_')}"`);
+  if (st instanceof GridFsStorage) {
+    const stream = await st.openDownloadStream(claims.key);
+    await pipeline(stream, res);
+    return;
+  }
   res.sendFile(st.pathFor(claims.key), { dotfiles: 'allow' });
 });
 

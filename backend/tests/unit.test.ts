@@ -3,6 +3,7 @@ import { parseEnv } from '../src/config/env.js';
 import { sniffAudio, safeDisplayName, extOf } from '../src/utils/audio.js';
 import { sanitizeDeep } from '../src/utils/sanitize.js';
 import { signLocal, verifyLocal } from '../src/services/storage/signing.js';
+import { GridFsStorage } from '../src/services/storage/gridfs.js';
 import { LocalStorage } from '../src/services/storage/local.js';
 import { buildDocx, buildPdf, buildTxt, csvCell } from '../src/services/reportService.js';
 import { recordingScope } from '../src/services/recordingService.js';
@@ -30,6 +31,7 @@ describe('environment validation', () => {
   });
   it('refuses insecure production settings', () => {
     expect(() => parseEnv({ ...base, NODE_ENV: 'production' } as never)).toThrow(/STORAGE_PROVIDER[\s\S]*AI_MODE[\s\S]*REDIS_URL/);
+    expect(parseEnv({ ...base, NODE_ENV: 'production', STORAGE_PROVIDER: 'gridfs', AI_MODE: 'gemini', GEMINI_API_KEY: 'k', REDIS_URL: 'rediss://x' } as never).STORAGE_PROVIDER).toBe('gridfs');
   });
   it('rejects a short JWT secret', () => {
     expect(() => parseEnv({ ...base, JWT_SECRET: 'short' } as never)).toThrow(/JWT_SECRET/);
@@ -75,6 +77,13 @@ describe('signed local storage URLs', () => {
     expect(() => s.pathFor('../../etc/passwd')).toThrow();
     expect(() => s.pathFor(`org/${'a'.repeat(24)}/2026/../../x`)).toThrow();
     expect(s.pathFor(key)).toContain('.test-storage');
+  });
+  it('gridfs provider issues signed upload/download targets and rejects traversal keys', async () => {
+    const g = new GridFsStorage();
+    await expect(g.head('../../etc/passwd')).rejects.toThrow(/invalid storage key/);
+    const up = await g.createUploadTarget(key, 'audio/mpeg', 1024);
+    expect(up.method).toBe('PUT'); expect(up.url).toContain('/api/storage/local/');
+    expect(await g.createDownloadUrl(key, 'call.mp3')).toContain('/api/storage/local/');
   });
 });
 
