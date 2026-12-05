@@ -56,13 +56,19 @@ const schema = z
 
 export type Env = z.infer<typeof schema>;
 
+export class EnvConfigError extends Error {
+  constructor(message: string, public readonly fields: string[]) { super(message); this.name = 'EnvConfigError'; }
+}
+
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const r = schema.safeParse(source);
   if (!r.success) {
+    const fields = [...new Set(r.error.issues.map((i) => i.path.join('.') || 'env'))];
     const lines = r.error.issues.map((i) => `  - ${i.path.join('.') || 'env'}: ${i.message}`);
-    throw new Error(
+    throw new EnvConfigError(
       `Invalid or missing environment configuration:\n${lines.join('\n')}\n` +
         'Copy .env.example to backend/.env and fill the values (see docs/ANTIGRAVITY_SETUP.md).',
+      fields,
     );
   }
   return r.data;
