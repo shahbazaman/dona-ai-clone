@@ -194,6 +194,8 @@ describe('upload page', () => {
     expect(screen.queryByText('virus.exe')).toBeNull();
     await userEvent.upload(input, new File(['RIFF'], 'call.wav', { type: 'audio/wav' }));
     expect(await screen.findByText('call.wav')).toBeInTheDocument();
+    await userEvent.upload(input, new File(['\x00\x00\x01\xba'], 'recording.mpeg', { type: 'video/mpeg' }), { applyAccept: false });
+    expect(await screen.findByText('recording.mpeg')).toBeInTheDocument();
     const btn = screen.getByRole('button', { name: 'Upload Recording' }); expect(btn).toBeDisabled();
     await userEvent.click(screen.getByRole('checkbox', { name: /I confirm I am authorized/ })); await waitFor(() => expect(btn).toBeEnabled());
   });

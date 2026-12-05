@@ -9,7 +9,44 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, Field, Input } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
 
-const EXT = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.webm'];
+const EXT = [
+  '.mp3', '.mpeg', '.mpg', '.mpga', '.mp2', '.mp1', '.mpega',
+  '.wav', '.wave',
+  '.m4a', '.m4b', '.m4p', '.m4r', '.mp4',
+  '.aac', '.adts',
+  '.ogg', '.oga', '.opus', '.spx',
+  '.flac',
+  '.webm', '.weba', '.mka',
+  '.aiff', '.aif', '.aifc',
+  '.amr', '.awb',
+  '.3gp', '.3ga', '.3gpp', '.3g2',
+  '.wma', '.asf',
+  '.caf', '.au', '.snd',
+  '.ac3', '.eac3', '.dts',
+  '.wv', '.ape', '.mpc', '.alac', '.tta', '.ra', '.rm', '.gsm', '.dss',
+];
+const BLOCKED_EXT = new Set(['.exe', '.dll', '.bat', '.cmd', '.sh', '.msi', '.js', '.mjs', '.cjs', '.html', '.htm', '.php', '.py']);
+const FALLBACK_MIME: Record<string, string> = {
+  '.mp3': 'audio/mpeg', '.mpeg': 'audio/mpeg', '.mpg': 'audio/mpeg', '.mpga': 'audio/mpeg', '.mp2': 'audio/mpeg', '.mp1': 'audio/mpeg', '.mpega': 'audio/mpeg',
+  '.wav': 'audio/wav', '.wave': 'audio/wav',
+  '.m4a': 'audio/mp4', '.m4b': 'audio/mp4', '.m4p': 'audio/mp4', '.m4r': 'audio/mp4', '.mp4': 'audio/mp4',
+  '.aac': 'audio/aac', '.adts': 'audio/aac',
+  '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.spx': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.webm': 'audio/webm', '.weba': 'audio/webm', '.mka': 'audio/webm',
+  '.aiff': 'audio/aiff', '.aif': 'audio/aiff', '.aifc': 'audio/aiff',
+  '.amr': 'audio/amr', '.awb': 'audio/amr',
+  '.3gp': 'audio/3gpp', '.3ga': 'audio/3gpp', '.3gpp': 'audio/3gpp', '.3g2': 'audio/3gpp',
+  '.wma': 'audio/x-ms-wma', '.asf': 'audio/x-ms-wma',
+  '.caf': 'audio/x-caf', '.au': 'audio/basic', '.snd': 'audio/basic',
+  '.ac3': 'audio/ac3',
+};
+const fileExt = (name: string) => { const i = name.lastIndexOf('.'); return i < 0 ? '' : name.slice(i).toLowerCase(); };
+const mimeFor = (file: File) => {
+  const t = file.type.trim().toLowerCase();
+  if (t.startsWith('audio/') || t.startsWith('video/')) return t;
+  return FALLBACK_MIME[fileExt(file.name)] || 'audio/mpeg';
+};
 const MAX_MB = 500;
 type Item = { id: string; file: File; state: 'queued' | 'hashing' | 'uploading' | 'processing' | 'done' | 'error'; pct: number; error?: string; recordingId?: string; abort?: () => void };
 
@@ -41,8 +78,9 @@ export default function UploadPage() {
   const add = (files: FileList | File[]) => {
     const next: Item[] = [];
     for (const file of Array.from(files)) {
-      const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-      if (!EXT.includes(ext)) { toast.error(`${file.name}: unsupported type`); continue; }
+      const ext = fileExt(file.name);
+      const isAudioMime = file.type.toLowerCase().startsWith('audio/');
+      if ((!EXT.includes(ext) && !isAudioMime) || BLOCKED_EXT.has(ext)) { toast.error(`${file.name}: unsupported type`); continue; }
       if (file.size > MAX_MB * 1048576) { toast.error(`${file.name}: larger than ${MAX_MB} MB`); continue; }
       next.push({ id: crypto.randomUUID(), file, state: 'queued', pct: 0 });
     }
@@ -55,7 +93,7 @@ export default function UploadPage() {
       const checksum = await sha256(it.file, (pct) => patch(it.id, { pct }));
       const dur = await duration(it.file);
       const init = await api<{ recordingId: string; upload: { url: string; headers: Record<string, string> } }>('/recordings/upload-url', { method: 'POST', body: {
-        filename: it.file.name, mimeType: it.file.type || 'audio/mpeg', fileSize: it.file.size, checksum, duration: dur, consentConfirmed: true,
+        filename: it.file.name, mimeType: mimeFor(it.file), fileSize: it.file.size, checksum, duration: dur, consentConfirmed: true,
         ...(meta.agentName && { agentName: meta.agentName }), ...(meta.phoneNumber && { phoneNumber: meta.phoneNumber }), ...(meta.callDate && { callDate: new Date(meta.callDate).toISOString() }) } });
       patch(it.id, { state: 'uploading', pct: 0, recordingId: init.recordingId });
       await put(init.upload.url, init.upload.headers, it.file, (pct) => patch(it.id, { pct }), (abort) => patch(it.id, { abort }));
@@ -73,12 +111,12 @@ export default function UploadPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <Card><CardBody className="space-y-5 pt-5">
-        <div><h2 className="text-base font-semibold">Upload Recording</h2><p className="text-xs text-muted-foreground">MP3, WAV, M4A, AAC, OGG · max {MAX_MB} MB per file · long recordings are rejected above the server limit</p></div>
+        <div><h2 className="text-base font-semibold">Upload Recording</h2><p className="text-xs text-muted-foreground">All standard audio formats (MP3, MPEG, WAV, M4A, AAC, OGG, OPUS, FLAC, WebM, AMR, 3GP, AIFF, WMA) · max {MAX_MB} MB per file · long recordings are rejected above the server limit</p></div>
         <div role="button" tabIndex={0} aria-label="Drop audio files here or press Enter to browse" onClick={() => input.current?.click()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && input.current?.click()}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}
           className={cn('flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors', over ? 'border-primary bg-primary/5' : 'hover:bg-accent/50')}>
           <UploadIcon className="size-8 text-muted-foreground" aria-hidden /><p className="font-medium">Drop audio files here</p><p className="text-xs text-muted-foreground">or click to browse</p>
-          <input ref={input} type="file" multiple hidden accept={EXT.join(',') + ',audio/*'} onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
+          <input ref={input} type="file" multiple hidden accept={'audio/*,' + EXT.join(',')} onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Agent" optional>{(id) => <Input id={id} value={meta.agentName} onChange={(e) => setMeta({ ...meta, agentName: e.target.value })} />}</Field>

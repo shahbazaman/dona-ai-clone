@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../src/config/env.js';
-import { sniffAudio, safeDisplayName, extOf } from '../src/utils/audio.js';
+import { ALLOWED_EXT, isAllowedClientMime, sniffAudio, safeDisplayName, extOf } from '../src/utils/audio.js';
 import { sanitizeDeep } from '../src/utils/sanitize.js';
 import { signLocal, verifyLocal } from '../src/services/storage/signing.js';
 import { GridFsStorage } from '../src/services/storage/gridfs.js';
@@ -42,9 +42,21 @@ describe('audio file validation', () => {
   const pad = (b: number[]) => Buffer.concat([Buffer.from(b), Buffer.alloc(32)]);
   it('detects real audio by magic bytes', () => {
     expect(sniffAudio(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(20)]))).toBe('wav');
+    expect(sniffAudio(Buffer.concat([Buffer.from('FORM'), Buffer.alloc(4), Buffer.from('AIFF'), Buffer.alloc(20)]))).toBe('aiff');
     expect(sniffAudio(Buffer.concat([Buffer.from('OggS'), Buffer.alloc(30)]))).toBe('ogg');
     expect(sniffAudio(Buffer.concat([Buffer.from('ID3'), Buffer.alloc(30)]))).toBe('mp3');
+    expect(sniffAudio(Buffer.concat([Buffer.alloc(4), Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(24)]))).toBe('mp3');
+    expect(sniffAudio(Buffer.concat([Buffer.from([0x00, 0x00, 0x01, 0xba]), Buffer.alloc(28)]))).toBe('mpeg');
     expect(sniffAudio(Buffer.concat([Buffer.alloc(4), Buffer.from('ftypM4A '), Buffer.alloc(20)]))).toBe('m4a');
+    expect(sniffAudio(Buffer.concat([Buffer.alloc(4), Buffer.from('ftyp3gp5'), Buffer.alloc(20)]))).toBe('3gp');
+    expect(sniffAudio(Buffer.concat([Buffer.from('#!AMR\n'), Buffer.alloc(26)]))).toBe('amr');
+    expect(sniffAudio(Buffer.concat([Buffer.from([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11]), Buffer.alloc(24)]))).toBe('wma');
+    expect(ALLOWED_EXT).toContain('.mpeg');
+    expect(ALLOWED_EXT).toContain('.opus');
+    expect(ALLOWED_EXT).toContain('.amr');
+    expect(isAllowedClientMime('video/mpeg', '.mpeg')).toBe(true);
+    expect(isAllowedClientMime('application/octet-stream', '.mpeg')).toBe(true);
+    expect(isAllowedClientMime('application/x-msdownload', '.exe')).toBe(false);
   });
   it('rejects executables and text renamed to .mp3', () => {
     expect(sniffAudio(pad([0x4d, 0x5a, 0x90, 0x00]))).toBeNull(); // Windows PE

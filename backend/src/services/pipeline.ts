@@ -12,7 +12,7 @@ import { estimateCostUsd } from './ai/index.js';
 import { transcribe } from './ai/transcriptionService.js';
 import { translateSegments } from './ai/translationService.js';
 import { deriveHeadline, evaluatePerformance, extractInsights, summarize } from './ai/analysisServices.js';
-import { MIME_BY_KIND, sniffAudio } from '../utils/audio.js';
+import { MIME_BY_KIND, detectAudioKind } from '../utils/audio.js';
 import { logger } from '../utils/logger.js';
 
 type Stage = 'transcription_completed' | 'translation_completed' | 'analysis_completed' | 'completed';
@@ -35,10 +35,11 @@ async function resolveEnhancement(rec: { organizationId: Types.ObjectId; userId:
 export async function validateAudioFile(file: string): Promise<{ mimeType: string; duration?: number }> {
   const st = await stat(file);
   if (st.size > env().MAX_UPLOAD_MB * 1024 * 1024) throw new AiError('Recording exceeds the maximum allowed size', false, 'too_large');
+  const sampleSize = Math.min(st.size, 65536);
   const fh = await open(file, 'r');
-  const head = Buffer.alloc(32);
-  await fh.read(head, 0, 32, 0); await fh.close();
-  const kind = sniffAudio(head);
+  const head = Buffer.alloc(sampleSize);
+  const { bytesRead } = await fh.read(head, 0, sampleSize, 0); await fh.close();
+  const kind = await detectAudioKind(head.subarray(0, bytesRead));
   if (!kind) throw new AiError('File is not a supported audio format', false, 'bad_audio');
   let duration: number | undefined;
   try { duration = (await parseFile(file, { duration: true })).format.duration; } catch { /* some containers have no duration header */ }

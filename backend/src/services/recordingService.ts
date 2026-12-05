@@ -5,7 +5,7 @@ import { hasPrivilege, type AuthCtx } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import { storage, newStorageKey } from './storage/index.js';
 import { enqueueRecording } from '../queue/queue.js';
-import { ALLOWED_EXT, MIME_BY_KIND, extOf, safeDisplayName, sniffAudio } from '../utils/audio.js';
+import { ALLOWED_EXT, MIME_BY_KIND, detectAudioKind, extOf, isAllowedClientMime, safeDisplayName } from '../utils/audio.js';
 import { badRequest, conflict, forbidden, notFound, tooLarge } from '../utils/errors.js';
 import { translateSegments } from './ai/translationService.js';
 import { logger } from '../utils/logger.js';
@@ -37,8 +37,8 @@ export async function createUpload(a: AuthCtx, input: UploadInput, source: 'uplo
   const maxBytes = env().MAX_UPLOAD_MB * 1024 * 1024;
   if (input.fileSize > maxBytes) throw tooLarge(`File is larger than the ${env().MAX_UPLOAD_MB} MB limit`);
   const name = safeDisplayName(input.filename);
-  if (!ALLOWED_EXT.includes(extOf(name))) throw badRequest('Unsupported file type. Use MP3, WAV, M4A, AAC, OGG, FLAC or WebM.');
-  if (!input.mimeType.toLowerCase().startsWith('audio/') && input.mimeType.toLowerCase() !== 'video/mp4') throw badRequest('Only audio files are accepted');
+  if (!ALLOWED_EXT.includes(extOf(name))) throw badRequest('Unsupported audio file type.');
+  if (!isAllowedClientMime(input.mimeType, extOf(name))) throw badRequest('Only audio files are accepted');
   if (input.duration && input.duration > env().MAX_DURATION_MIN * 60) throw badRequest(`Recording is longer than the ${env().MAX_DURATION_MIN} minute limit`);
 
   const dup = await Recording.findOne({ organizationId: a.orgId, checksum: input.checksum, deletedAt: { $exists: false } }).lean();
@@ -75,7 +75,7 @@ export async function completeUpload(a: AuthCtx, recordingId: string, deviceId?:
   };
   if (!head) throw badRequest('The file was not uploaded yet');
   if (head.size !== rec.fileSize) return reject('Uploaded file size does not match what was declared');
-  const kind = sniffAudio(await storage().readHead(rec.storageKey, 32));
+  const kind = await detectAudioKind(await storage().readHead(rec.storageKey, 65536), rec.mimeType ?? undefined);
   if (!kind) return reject('The uploaded file is not a valid audio file');
   rec.mimeType = MIME_BY_KIND[kind]; await rec.save();
   await enqueueRecording(String(rec._id), a.orgId, a.userId);
