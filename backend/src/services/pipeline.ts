@@ -1,0 +1,123 @@
+import { mkdtemp, open, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Types } from 'mongoose';
+import { parseFile } from 'music-metadata';
+import { env } from '../config/env.js';
+import { AIAnalysis, Organization, Recording, Summary, Template, Transcript, Translation, User, UserGroup } from '../models/index.js';
+import { storage } from './storage/index.js';
+import { AiError } from './ai/provider.js';
+import { classifyError } from './ai/retry.js';
+import { estimateCostUsd } from './ai/index.js';
+import { transcribe } from './ai/transcriptionService.js';
+import { translateSegments } from './ai/translationService.js';
+import { deriveHeadline, evaluatePerformance, extractInsights, summarize } from './ai/analysisServices.js';
+import { MIME_BY_KIND, sniffAudio } from '../utils/audio.js';
+import { logger } from '../utils/logger.js';
+
+type Stage = 'transcription_completed' | 'translation_completed' | 'analysis_completed' | 'completed';
+const setStatus = (id: unknown, status: Stage | 'processing' | 'pending', lastStage?: string) =>
+  Recording.updateOne({ _id: id }, { status, $unset: { error: '' }, ...(lastStage ? { 'processing.lastStage': lastStage } : {}) });
+
+async function resolveEnhancement(rec: { organizationId: Types.ObjectId; userId: Types.ObjectId; templateId?: Types.ObjectId | null }): Promise<string | undefined> {
+  const orgId = rec.organizationId;
+  let tpl = rec.templateId ? await Template.findOne({ _id: rec.templateId, organizationId: orgId, status: 'active' }).lean() : null;
+  if (!tpl) {
+    const user = await User.findById(rec.userId).lean();
+    const group = user?.groupId ? await UserGroup.findOne({ _id: user.groupId, organizationId: orgId }).lean() : null;
+    if (group?.templateId) tpl = await Template.findOne({ _id: group.templateId, organizationId: orgId, status: 'active' }).lean();
+  }
+  tpl ??= await Template.findOne({ organizationId: orgId, isDefault: true, status: 'active' }).lean();
+  return tpl?.instructions || undefined;
+}
+
+/** Validates the downloaded file by signature, size and duration before it is ever sent to an AI provider. */
+export async function validateAudioFile(file: string): Promise<{ mimeType: string; duration?: number }> {
+  const st = await stat(file);
+  if (st.size > env().MAX_UPLOAD_MB * 1024 * 1024) throw new AiError('Recording exceeds the maximum allowed size', false, 'too_large');
+  const fh = await open(file, 'r');
+  const head = Buffer.alloc(32);
+  await fh.read(head, 0, 32, 0); await fh.close();
+  const kind = sniffAudio(head);
+  if (!kind) throw new AiError('File is not a supported audio format', false, 'bad_audio');
+  let duration: number | undefined;
+  try { duration = (await parseFile(file, { duration: true })).format.duration; } catch { /* some containers have no duration header */ }
+  // Never silently truncate: recordings above the configured limit are rejected with a clear message.
+  if (duration && duration > env().MAX_DURATION_MIN * 60) throw new AiError(`Recording is longer than the ${env().MAX_DURATION_MIN} minute limit`, false, 'too_long');
+  return { mimeType: MIME_BY_KIND[kind], duration };
+}
+
+/**
+ * Idempotent stage machine: uploaded/pending -> processing -> transcription_completed -> translation_completed
+ * -> analysis_completed -> completed (or failed). Every stage skips work that is already stored, so retries and
+ * duplicate deliveries never pay for the same AI call twice.
+ */
+export async function processRecording(recordingId: string, opts: { isLastAttempt?: boolean } = {}): Promise<'done' | 'skipped'> {
+  const rec = await Recording.findById(recordingId);
+  if (!rec || rec.deletedAt) return 'skipped';
+  if (rec.status === 'completed') return 'skipped';
+  const orgId = rec.organizationId;
+  await Recording.updateOne({ _id: rec._id }, { status: 'processing', error: undefined, 'processing.startedAt': new Date(), $inc: { 'processing.attempts': 1 } });
+  let tmp: string | undefined;
+  try {
+    let transcript = await Transcript.findOne({ recordingId: rec._id });
+    if (!transcript) {
+      if (!rec.storageKey) throw new AiError('Recording has no audio and no transcript', false, 'no_input');
+      tmp = await mkdtemp(path.join(tmpdir(), 'rec-'));
+      const file = path.join(tmp, 'audio.bin');
+      await storage().downloadToFile(rec.storageKey, file);
+      const meta = await validateAudioFile(file);
+      if (meta.duration && !rec.duration) rec.duration = Math.round(meta.duration);
+      const t = await transcribe({ path: file, mimeType: meta.mimeType });
+      transcript = await Transcript.findOneAndUpdate(
+        { recordingId: rec._id },
+        { $setOnInsert: { recordingId: rec._id, organizationId: orgId, originalLanguage: t.language, fullText: t.fullText, segments: t.segments, speakers: t.speakers, timestampsAvailable: t.timestampsAvailable, model: t.model, usage: t.usage } },
+        { upsert: true, new: true },
+      );
+      await Recording.updateOne({ _id: rec._id }, { language: t.language, duration: rec.duration });
+    }
+    await setStatus(rec._id, 'transcription_completed', 'transcription');
+
+    const org = await Organization.findById(orgId).lean();
+    const target = org?.settings?.defaultTranslationLanguage;
+    if (target && target !== transcript!.originalLanguage && !(await Translation.exists({ recordingId: rec._id, targetLanguage: target }))) {
+      const tr = await translateSegments(transcript!.segments.map((s) => ({ start: s.start ?? undefined, end: s.end ?? undefined, speakerId: s.speakerId ?? undefined, text: s.text })), transcript!.originalLanguage ?? '', target);
+      await Translation.updateOne({ recordingId: rec._id, targetLanguage: target }, { $setOnInsert: { organizationId: orgId, sourceLanguage: transcript!.originalLanguage, translatedText: tr.translatedText, translatedSegments: tr.translatedSegments, model: tr.model, usage: tr.usage } }, { upsert: true });
+    }
+    await setStatus(rec._id, 'translation_completed', 'translation');
+
+    const enhancement = await resolveEnhancement(rec);
+    const text = transcript!.fullText ?? '';
+    const labelled = transcript!.segments.map((s) => `${s.start !== undefined && s.start !== null ? `[${Math.round(s.start)}s] ` : ''}${transcript!.speakers.find((x) => x.id === s.speakerId)?.label ?? s.speakerId}: ${s.text}`).join('\n') || text;
+
+    if (!(await Summary.exists({ recordingId: rec._id }))) {
+      const s = await summarize(text, enhancement);
+      await Summary.updateOne({ recordingId: rec._id }, { $setOnInsert: { organizationId: orgId, overview: s.data.overview, keyPoints: s.data.key_points, customerRequirements: s.data.customer_requirements, decisions: s.data.decisions, actionItems: s.data.action_items, followUpSuggestions: s.data.follow_up_suggestions, importantEvents: s.data.important_events, outcome: s.data.outcome, keyHighlights: s.data.key_highlights, keywords: s.data.keywords, model: s.model, usage: s.usage } }, { upsert: true });
+    }
+    if (!(await AIAnalysis.exists({ recordingId: rec._id }))) {
+      const ins = await extractInsights(text, enhancement);
+      const perf = await evaluatePerformance(labelled, enhancement);
+      const headline = deriveHeadline(perf.scores, perf.data.headline);
+      const usage = { inputTokens: (ins.usage.inputTokens ?? 0) + (perf.usage.inputTokens ?? 0), outputTokens: (ins.usage.outputTokens ?? 0) + (perf.usage.outputTokens ?? 0) };
+      await AIAnalysis.updateOne({ recordingId: rec._id }, { $setOnInsert: {
+        organizationId: orgId, sentiment: ins.data.sentiment, customerIntent: ins.data.customer_intent, topics: ins.data.topics,
+        customerConcerns: ins.data.customer_concerns, urgency: ins.data.urgency, resolutionStatus: ins.data.resolution_status,
+        recommendations: ins.data.recommended_actions, riskIndicators: ins.data.risk_indicators, callType: ins.data.call_type,
+        performanceScores: perf.scores, headline, model: ins.model, mock: ins.mock,
+        usage: { ...usage, estimatedCostUsd: estimateCostUsd(usage) },
+      } }, { upsert: true });
+      await Recording.updateOne({ _id: rec._id }, { sentiment: ins.data.sentiment, scores: headline });
+    }
+    await setStatus(rec._id, 'analysis_completed', 'analysis');
+    await Recording.updateOne({ _id: rec._id }, { status: 'completed', $unset: { error: '' }, 'processing.completedAt': new Date(), 'processing.lastStage': 'completed' });
+    return 'done';
+  } catch (e) {
+    const err = classifyError(e);
+    logger.warn({ recordingId, code: err.code, transient: err.transient }, 'processing error'); // never log content
+    const final = !err.transient || opts.isLastAttempt;
+    await Recording.updateOne({ _id: rec._id }, { status: final ? 'failed' : 'pending', error: err.message.slice(0, 480) });
+    throw err;
+  } finally {
+    if (tmp) await rm(tmp, { recursive: true, force: true }); // temp audio removed on success AND failure
+  }
+}

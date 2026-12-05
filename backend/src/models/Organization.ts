@@ -1,0 +1,31 @@
+import { Schema, model, type InferSchemaType } from 'mongoose';
+
+const orgSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    subscriptionPlan: { type: String, default: 'trial' },
+    trialEndsAt: { type: Date },
+    seats: { type: Number, default: 5 },
+    profile: {
+      addressLine1: String, addressLine2: String, city: String, state: String, zip: String,
+      country: String, email: String, contactNumber: String, taxId: String, timezone: { type: String, default: 'UTC' },
+    },
+    settings: {
+      demoMode: { type: Boolean, default: false },
+      queue: {
+        maxPerMin: { type: Number, default: 6, min: 1, max: 120 },
+        intervalSec: { type: Number, default: 10, min: 1, max: 3600 },
+        maxRetries: { type: Number, default: 3, min: 0, max: 10 },
+      },
+      defaultTranslationLanguage: { type: String, default: '' }, // '' = no automatic translation
+      preferredLanguages: { type: [String], default: ['en', 'ml', 'hi', 'ta', 'te', 'kn', 'ar'] },
+      retentionDays: { type: Number, default: 90, min: 1, max: 3650 },
+      notifyOnFailure: { type: Boolean, default: true },
+      aiTokenBudget: { type: Number, min: 0 },
+    },
+  },
+  { timestamps: true },
+);
+export type OrganizationDoc = InferSchemaType<typeof orgSchema>;
+export const Organization = model('Organization', orgSchema);

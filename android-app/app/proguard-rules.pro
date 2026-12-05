@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class com.example.voiceinsights.sync.**$$serializer { *; }
+-keepclassmembers class com.example.voiceinsights.sync.** { *** Companion; }
+-keepclasseswithmembers class com.example.voiceinsights.sync.** { kotlinx.serialization.KSerializer serializer(...); }

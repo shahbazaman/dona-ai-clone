@@ -1,0 +1,30 @@
+import { AiError } from './provider.js';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function classifyError(e: unknown): AiError {
+  if (e instanceof AiError) return e;
+  const err = e as { status?: number; code?: string; message?: string; name?: string };
+  const status = err?.status;
+  if (status === 429) return new AiError('AI rate limit or quota reached', true, 'rate_limited');
+  if (status === 404) return new AiError('Configured AI model is unavailable. Check GEMINI_MODEL.', false, 'model_unavailable');
+  if (status === 401 || status === 403) return new AiError('AI credentials were rejected. Check GEMINI_API_KEY.', false, 'auth');
+  if (status && status >= 500) return new AiError('AI service temporarily unavailable', true, 'upstream');
+  if (status && status >= 400) return new AiError('AI request was rejected', false, 'bad_request');
+  if (err?.code && /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED/.test(err.code)) return new AiError('Network error talking to AI service', true, 'network');
+  if (err?.name === 'AbortError' || /timeout|fetch failed/i.test(err?.message ?? '')) return new AiError('AI request timed out', true, 'timeout');
+  return new AiError('Unexpected AI error', false, 'unknown');
+}
+
+export async function withRetry<T>(fn: () => Promise<T>, opts = { attempts: 4, baseMs: 1000, maxMs: 20_000 }): Promise<T> {
+  let last: AiError | undefined;
+  for (let i = 0; i < opts.attempts; i++) {
+    try { return await fn(); } catch (e) {
+      last = classifyError(e);
+      if (!last.transient || i === opts.attempts - 1) throw last;
+      const delay = Math.min(opts.maxMs, opts.baseMs * 2 ** i) * (0.5 + Math.random() / 2); // exponential backoff + jitter
+      await sleep(process.env.NODE_ENV === 'test' ? 1 : delay);
+    }
+  }
+  throw last!;
+}
