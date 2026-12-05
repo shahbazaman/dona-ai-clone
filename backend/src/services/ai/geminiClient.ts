@@ -1,5 +1,6 @@
+import { readFile, stat } from 'node:fs/promises';
 import { z } from 'zod';
-import { GoogleGenAI, createPartFromUri, FileState } from '@google/genai';
+import { GoogleGenAI, createPartFromBase64, createPartFromUri, FileState, type Part } from '@google/genai';
 import { env } from '../../config/env.js';
 import { AiError, type AiProvider, type GenerateArgs, type GenerateResult } from './provider.js';
 import { classifyError, withRetry } from './retry.js';
@@ -38,19 +39,26 @@ export class GeminiProvider implements AiProvider {
   async generateJson<T>(args: GenerateArgs<T>): Promise<GenerateResult<T>> {
     let fileName: string | undefined;
     try {
-      const parts: Array<string | ReturnType<typeof createPartFromUri>> = [];
+      const parts: Array<string | Part> = [];
       if (args.audio) {
-        // Files API is required for larger audio; uploaded files are temporary and are deleted in `finally`.
-        const f = await withRetry(() => this.ai.files.upload({ file: args.audio!.path, config: { mimeType: args.audio!.mimeType } }));
-        fileName = f.name;
-        let state = f.state; const started = Date.now();
-        while (state === FileState.PROCESSING) {
-          if (Date.now() - started > 300_000) throw new AiError('Audio processing timed out at the AI provider', true, 'timeout');
-          await sleep(2000);
-          state = (await this.ai.files.get({ name: f.name! })).state;
+        const st = await stat(args.audio.path);
+        if (st.size <= 8 * 1024 * 1024) {
+          // Send smaller audio inline to avoid Files API upload/poll/delete round-trips.
+          const buf = await readFile(args.audio.path);
+          parts.push(createPartFromBase64(buf.toString('base64'), args.audio.mimeType));
+        } else {
+          // Files API is required for larger audio; uploaded files are temporary and are deleted in `finally`.
+          const f = await withRetry(() => this.ai.files.upload({ file: args.audio!.path, config: { mimeType: args.audio!.mimeType } }));
+          fileName = f.name;
+          let state = f.state; const started = Date.now();
+          while (state === FileState.PROCESSING) {
+            if (Date.now() - started > 300_000) throw new AiError('Audio processing timed out at the AI provider', true, 'timeout');
+            await sleep(2000);
+            state = (await this.ai.files.get({ name: f.name! })).state;
+          }
+          if (state === FileState.FAILED || !f.uri) throw new AiError('The AI provider could not read this audio file', false, 'bad_audio');
+          parts.push(createPartFromUri(f.uri, f.mimeType ?? args.audio.mimeType));
         }
-        if (state === FileState.FAILED || !f.uri) throw new AiError('The AI provider could not read this audio file', false, 'bad_audio');
-        parts.push(createPartFromUri(f.uri, f.mimeType ?? args.audio.mimeType));
       }
       parts.push(args.prompt);
       const jsonSchema = toJsonSchema(args.schema);

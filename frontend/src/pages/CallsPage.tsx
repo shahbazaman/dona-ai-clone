@@ -21,6 +21,7 @@ export default function CallsPage() {
   const { data, isLoading, error, isFetching } = useQuery({
     queryKey: ['calls', f, page, sort], placeholderData: keepPreviousData,
     queryFn: () => api<List>('/recordings', { query: { ...f, from: f.from ? new Date(f.from) : undefined, to: f.to ? new Date(f.to + 'T23:59:59') : undefined, page, pageSize: PAGE, sort: sort.key, order: sort.order } }),
+    refetchInterval: (q) => (q.state.data?.items.some((i) => !['completed', 'failed'].includes(i.status)) ? 4000 : false),
   });
   const set = (k: keyof typeof f, v: string) => { setF((s) => ({ ...s, [k]: v })); setPage(1); };
   const toggleSort = (key: 'callDate' | 'duration') => setSort((s) => ({ key, order: s.key === key && s.order === 'desc' ? 'asc' : 'desc' }));

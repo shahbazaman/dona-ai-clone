@@ -9,25 +9,42 @@ import { Select, Spinner } from './ui/primitives';
 /** Fetches a short-lived signed URL (ownership checked on the server) and renders a waveform player. */
 export function AudioPlayer({ recordingId, onTime }: { recordingId: string; onTime?: (t: number) => void }) {
   const box = useRef<HTMLDivElement>(null); const ws = useRef<WaveSurfer | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading'); const [err, setErr] = useState('');
+  const [state, setState] = useState<'loading' | 'ready' | 'fallback' | 'error'>('loading'); const [err, setErr] = useState(''); const [audioUrl, setAudioUrl] = useState('');
   const [playing, setPlaying] = useState(false); const [t, setT] = useState(0); const [dur, setDur] = useState(0); const [speed, setSpeed] = useState(1); const [vol, setVol] = useState(1);
   useEffect(() => {
     let dead = false;
+    setState('loading'); setErr(''); setAudioUrl(''); setPlaying(false); setT(0); setDur(0);
     (async () => {
       try {
         const { url } = await api<{ url: string }>(`/recordings/${recordingId}/audio-url`);
         if (dead || !box.current) return;
+        setAudioUrl(url);
         const s = WaveSurfer.create({ container: box.current, url, height: 40, waveColor: '#9a74ee66', progressColor: '#7c49e3', cursorWidth: 1, barWidth: 2, barGap: 1, barRadius: 2 });
         ws.current = s;
-        s.on('ready', () => { setDur(s.getDuration()); setState('ready'); });
+        s.on('ready', () => { if (!dead) { setDur(s.getDuration()); setState('ready'); } });
         s.on('timeupdate', (x) => { setT(x); onTime?.(x); });
         s.on('play', () => setPlaying(true)); s.on('pause', () => setPlaying(false)); s.on('finish', () => setPlaying(false));
-        s.on('error', () => { setErr('Audio could not be loaded.'); setState('error'); });
-      } catch (e) { setErr((e as Error).message); setState('error'); }
+        s.on('error', async () => {
+          if (dead) return;
+          try {
+            const probe = await fetch(url, { headers: { Range: 'bytes=0-1' } });
+            if (!dead && probe.ok) { probe.body?.cancel().catch(() => undefined); setState('fallback'); return; }
+          } catch { /* fall through to error state */ }
+          if (!dead) { setErr('Audio could not be loaded.'); setState('error'); }
+        });
+      } catch (e) { if (!dead) { setErr((e as Error).message); setState('error'); } }
     })();
     return () => { dead = true; ws.current?.destroy(); ws.current = null; };
   }, [recordingId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (state === 'error') return <p className="text-xs text-muted-foreground">{err || 'No audio available for this call.'}</p>;
+  if (state === 'fallback' && audioUrl) {
+    return (
+      <div className="space-y-1.5">
+        <audio controls src={audioUrl} className="w-full" onTimeUpdate={(e) => onTime?.((e.target as HTMLAudioElement).currentTime)} />
+        <p className="text-[11px] text-muted-foreground">Waveform preview unavailable for this format — playing with native browser audio.</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2">
       <div ref={box} aria-label="Audio waveform" />

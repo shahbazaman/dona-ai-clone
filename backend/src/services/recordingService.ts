@@ -4,7 +4,7 @@ import type { RecordingDoc } from '../models/Recording.js';
 import { hasPrivilege, type AuthCtx } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import { storage, newStorageKey } from './storage/index.js';
-import { enqueueRecording } from '../queue/queue.js';
+import { enqueueRecording, ensureProcessing } from '../queue/queue.js';
 import { ALLOWED_EXT, MIME_BY_KIND, detectAudioKind, extOf, isAllowedClientMime, safeDisplayName } from '../utils/audio.js';
 import { badRequest, conflict, forbidden, notFound, tooLarge } from '../utils/errors.js';
 import { translateSegments } from './ai/translationService.js';
@@ -101,11 +101,15 @@ export async function listRecordings(a: AuthCtx, q: ListQuery) {
     Recording.find(filter).sort({ [q.sort]: q.order === 'asc' ? 1 : -1, _id: -1 }).skip((q.page - 1) * q.pageSize).limit(q.pageSize).select('-storageKey -deletedAt').lean(),
     Recording.countDocuments(filter),
   ]);
+  for (const it of items.filter((r) => r.status === 'pending' || r.status === 'processing').slice(0, 3)) {
+    void ensureProcessing(String(it._id)).catch(() => undefined);
+  }
   return { items, total, page: q.page, pageSize: q.pageSize };
 }
 
 export async function getDetail(id: string, a: AuthCtx) {
   const rec = await getAccessible(id, a);
+  if (rec.status === 'pending' || rec.status === 'processing') void ensureProcessing(String(rec._id)).catch(() => undefined);
   const [transcript, translations, summary, analysis] = await Promise.all([
     Transcript.findOne({ recordingId: rec._id }).lean(), Translation.find({ recordingId: rec._id }).lean(),
     Summary.findOne({ recordingId: rec._id }).lean(), AIAnalysis.findOne({ recordingId: rec._id }).lean(),

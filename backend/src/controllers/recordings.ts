@@ -102,14 +102,32 @@ export const localGet = asyncHandler(async (req, res) => {
   const head = await st.readHead(claims.key, 65536).catch(() => null); if (!head) throw notFound();
   const kind = await detectAudioKind(head);
   res.setHeader('Content-Type', kind ? MIME_BY_KIND[kind] : 'application/octet-stream');
-  res.setHeader('Content-Length', String(meta.size));
+  res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', `inline; filename="${(claims.name ?? 'recording').replace(/["\\\r\n]/g, '_')}"`);
   if (st instanceof GridFsStorage) {
+    const rawRange = typeof req.headers.range === 'string' ? req.headers.range : '';
+    const m = /^bytes=(\d*)-(\d*)$/.exec(rawRange.trim());
+    if (m && meta.size > 0) {
+      const start = m[1] ? Number(m[1]) : Math.max(0, meta.size - Number(m[2] || 0));
+      const end = m[2] && m[1] ? Math.min(meta.size - 1, Number(m[2])) : meta.size - 1;
+      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < meta.size) {
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${meta.size}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        const stream = await st.openDownloadStream(claims.key, { start, end: end + 1 });
+        await pipeline(stream, res);
+        return;
+      }
+      res.status(416).setHeader('Content-Range', `bytes */${meta.size}`).end();
+      return;
+    }
+    res.setHeader('Content-Length', String(meta.size));
     const stream = await st.openDownloadStream(claims.key);
     await pipeline(stream, res);
     return;
   }
+  res.setHeader('Content-Length', String(meta.size));
   res.sendFile(st.pathFor(claims.key), { dotfiles: 'allow' });
 });
 

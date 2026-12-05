@@ -79,36 +79,41 @@ export async function processRecording(recordingId: string, opts: { isLastAttemp
     }
     await setStatus(rec._id, 'transcription_completed', 'transcription');
 
-    const org = await Organization.findById(orgId).lean();
+    const [org, enhancement, hasSum, hasAna] = await Promise.all([
+      Organization.findById(orgId).lean(),
+      resolveEnhancement(rec),
+      Summary.exists({ recordingId: rec._id }),
+      AIAnalysis.exists({ recordingId: rec._id }),
+    ]);
     const target = org?.settings?.defaultTranslationLanguage;
-    if (target && target !== transcript!.originalLanguage && !(await Translation.exists({ recordingId: rec._id, targetLanguage: target }))) {
-      const tr = await translateSegments(transcript!.segments.map((s) => ({ start: s.start ?? undefined, end: s.end ?? undefined, speakerId: s.speakerId ?? undefined, text: s.text })), transcript!.originalLanguage ?? '', target);
-      await Translation.updateOne({ recordingId: rec._id, targetLanguage: target }, { $setOnInsert: { organizationId: orgId, sourceLanguage: transcript!.originalLanguage, translatedText: tr.translatedText, translatedSegments: tr.translatedSegments, model: tr.model, usage: tr.usage } }, { upsert: true });
-    }
-    await setStatus(rec._id, 'translation_completed', 'translation');
-
-    const enhancement = await resolveEnhancement(rec);
+    const needsTr = Boolean(target && target !== transcript!.originalLanguage && !(await Translation.exists({ recordingId: rec._id, targetLanguage: target })));
     const text = transcript!.fullText ?? '';
     const labelled = transcript!.segments.map((s) => `${s.start !== undefined && s.start !== null ? `[${Math.round(s.start)}s] ` : ''}${transcript!.speakers.find((x) => x.id === s.speakerId)?.label ?? s.speakerId}: ${s.text}`).join('\n') || text;
 
-    if (!(await Summary.exists({ recordingId: rec._id }))) {
-      const s = await summarize(text, enhancement);
-      await Summary.updateOne({ recordingId: rec._id }, { $setOnInsert: { organizationId: orgId, overview: s.data.overview, keyPoints: s.data.key_points, customerRequirements: s.data.customer_requirements, decisions: s.data.decisions, actionItems: s.data.action_items, followUpSuggestions: s.data.follow_up_suggestions, importantEvents: s.data.important_events, outcome: s.data.outcome, keyHighlights: s.data.key_highlights, keywords: s.data.keywords, model: s.model, usage: s.usage } }, { upsert: true });
-    }
-    if (!(await AIAnalysis.exists({ recordingId: rec._id }))) {
-      const ins = await extractInsights(text, enhancement);
-      const perf = await evaluatePerformance(labelled, enhancement);
-      const headline = deriveHeadline(perf.scores, perf.data.headline);
-      const usage = { inputTokens: (ins.usage.inputTokens ?? 0) + (perf.usage.inputTokens ?? 0), outputTokens: (ins.usage.outputTokens ?? 0) + (perf.usage.outputTokens ?? 0) };
-      await AIAnalysis.updateOne({ recordingId: rec._id }, { $setOnInsert: {
-        organizationId: orgId, sentiment: ins.data.sentiment, customerIntent: ins.data.customer_intent, topics: ins.data.topics,
-        customerConcerns: ins.data.customer_concerns, urgency: ins.data.urgency, resolutionStatus: ins.data.resolution_status,
-        recommendations: ins.data.recommended_actions, riskIndicators: ins.data.risk_indicators, callType: ins.data.call_type,
-        performanceScores: perf.scores, headline, model: ins.model, mock: ins.mock,
-        usage: { ...usage, estimatedCostUsd: estimateCostUsd(usage) },
-      } }, { upsert: true });
-      await Recording.updateOne({ _id: rec._id }, { sentiment: ins.data.sentiment, scores: headline });
-    }
+    // Run translation, summary, insights, and performance evaluation concurrently to cut processing time.
+    await Promise.all([
+      needsTr ? (async () => {
+        const tr = await translateSegments(transcript!.segments.map((s) => ({ start: s.start ?? undefined, end: s.end ?? undefined, speakerId: s.speakerId ?? undefined, text: s.text })), transcript!.originalLanguage ?? '', target!);
+        await Translation.updateOne({ recordingId: rec._id, targetLanguage: target }, { $setOnInsert: { organizationId: orgId, sourceLanguage: transcript!.originalLanguage, translatedText: tr.translatedText, translatedSegments: tr.translatedSegments, model: tr.model, usage: tr.usage } }, { upsert: true });
+      })() : Promise.resolve(),
+      !hasSum ? (async () => {
+        const s = await summarize(text, enhancement);
+        await Summary.updateOne({ recordingId: rec._id }, { $setOnInsert: { organizationId: orgId, overview: s.data.overview, keyPoints: s.data.key_points, customerRequirements: s.data.customer_requirements, decisions: s.data.decisions, actionItems: s.data.action_items, followUpSuggestions: s.data.follow_up_suggestions, importantEvents: s.data.important_events, outcome: s.data.outcome, keyHighlights: s.data.key_highlights, keywords: s.data.keywords, model: s.model, usage: s.usage } }, { upsert: true });
+      })() : Promise.resolve(),
+      !hasAna ? (async () => {
+        const [ins, perf] = await Promise.all([extractInsights(text, enhancement), evaluatePerformance(labelled, enhancement)]);
+        const headline = deriveHeadline(perf.scores, perf.data.headline);
+        const usage = { inputTokens: (ins.usage.inputTokens ?? 0) + (perf.usage.inputTokens ?? 0), outputTokens: (ins.usage.outputTokens ?? 0) + (perf.usage.outputTokens ?? 0) };
+        await AIAnalysis.updateOne({ recordingId: rec._id }, { $setOnInsert: {
+          organizationId: orgId, sentiment: ins.data.sentiment, customerIntent: ins.data.customer_intent, topics: ins.data.topics,
+          customerConcerns: ins.data.customer_concerns, urgency: ins.data.urgency, resolutionStatus: ins.data.resolution_status,
+          recommendations: ins.data.recommended_actions, riskIndicators: ins.data.risk_indicators, callType: ins.data.call_type,
+          performanceScores: perf.scores, headline, model: ins.model, mock: ins.mock,
+          usage: { ...usage, estimatedCostUsd: estimateCostUsd(usage) },
+        } }, { upsert: true });
+        await Recording.updateOne({ _id: rec._id }, { sentiment: ins.data.sentiment, scores: headline });
+      })() : Promise.resolve(),
+    ]);
     await setStatus(rec._id, 'analysis_completed', 'analysis');
     await Recording.updateOne({ _id: rec._id }, { status: 'completed', $unset: { error: '' }, 'processing.completedAt': new Date(), 'processing.lastStage': 'completed' });
     return 'done';

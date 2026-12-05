@@ -76,7 +76,7 @@ export default function CallDetailPage() {
           {can('delete_calls') && <Button variant="ghost" size="icon" aria-label="Delete call" onClick={() => setDel(true)}><Trash2 className="size-4" /></Button>}
         </div>
       </div>
-      {busy && <div role="status" className="rounded-md border bg-card px-4 py-3 text-sm"><StatusBadge status={r.status} /> This call is being processed. The page updates automatically.</div>}
+      {busy && <div role="status" className="flex items-center justify-between gap-3 rounded-md border bg-card px-4 py-3 text-sm"><span><StatusBadge status={r.status} /> This call is being processed. The page updates automatically.</span>{r.status === 'pending' && <Button size="sm" variant="outline" loading={reprocess.isPending} onClick={() => reprocess.mutate()}><RefreshCw className="size-4" />Run now</Button>}</div>}
       {r.status === 'failed' && <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"><span>Processing failed: {r.error ?? 'unknown error'}</span><Button size="sm" variant="outline" loading={reprocess.isPending} onClick={() => reprocess.mutate()}><RefreshCw className="size-4" />Retry</Button></div>}
       {analysis?.mock && <Badge tone="warning">Mock AI: these results are fake test data.</Badge>}
       <div className="grid gap-4 lg:grid-cols-2">

@@ -5,7 +5,12 @@
       "root": "backend",
       "framework": "express",
       "entrypoint": "src/server.ts",
-      "buildCommand": "npm run typecheck"
+      "buildCommand": "npm run typecheck",
+      "functions": {
+        "src/server.ts": {
+          "maxDuration": "max"
+        }
+      }
     },
     "frontend": {
       "root": "frontend",
@@ -20,9 +25,22 @@
       }
     },
     {
-      "source": "/(.*)",
+      "source": "/assets/(.*)",
       "destination": {
         "service": "frontend"
+      }
+    },
+    {
+      "source": "/favicon.svg",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend",
+        "path": "/index.html"
       }
     }
   ],

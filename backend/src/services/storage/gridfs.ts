@@ -104,9 +104,9 @@ export class GridFsStorage implements StorageProvider {
     });
   }
 
-  async openDownloadStream(key: string) {
+  async openDownloadStream(key: string, opts?: { start?: number; end?: number }) {
     this.assertKey(key);
     const b = await this.bucket();
-    return b.openDownloadStreamByName(key);
+    return b.openDownloadStreamByName(key, opts);
   }
 }
