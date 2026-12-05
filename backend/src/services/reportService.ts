@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import PDFDocument from 'pdfkit';
+import { pathToFileURL } from 'node:url';
+import type PDFDocumentType from 'pdfkit';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { Recording } from '../models/index.js';
 import { getDetail, recordingScope } from './recordingService.js';
@@ -52,8 +54,17 @@ function sections(d: Detail, lang?: string): { title: string; lines: string[] }[
   ];
 }
 
+function loadPdfKit(): typeof PDFDocumentType {
+  // Load CJS pdfkit lazily via createRequire so CJS bundlers (Vercel) avoid unicode-properties' top-level import.meta.url crash.
+  const baseUrl = import.meta.url || pathToFileURL(path.join(process.cwd(), 'package.json')).href;
+  const req = createRequire(baseUrl);
+  const mod = req('pdfkit') as { default?: typeof PDFDocumentType } | typeof PDFDocumentType;
+  return (typeof mod === 'function' ? mod : mod.default!) as typeof PDFDocumentType;
+}
+
 export function buildPdf(d: Detail, lang?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const PDFDocument = loadPdfKit();
     const doc = new PDFDocument({ margin: 50, info: { Title: 'Call report' } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
