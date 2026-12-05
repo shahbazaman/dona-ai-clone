@@ -3,6 +3,11 @@ import { z } from 'zod';
 
 const bool = z.enum(['true', 'false']).default('false').transform((v) => v === 'true');
 
+const vercelOrigin = () => {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+  return host ? `https://${host}` : undefined;
+};
+
 const schema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -10,8 +15,8 @@ const schema = z
     MONGODB_URI: z.string().min(1, 'MongoDB Atlas connection string'),
     JWT_SECRET: z.string().min(32, 'at least 32 random characters (openssl rand -hex 32)'),
     ANDROID_SYNC_SECRET: z.string().min(16, 'pepper used to hash device tokens'),
-    FRONTEND_URL: z.string().min(1).default('http://localhost:5173'),
-    BACKEND_URL: z.string().default('http://localhost:4000'),
+    FRONTEND_URL: z.string().min(1).default(() => vercelOrigin() ?? 'http://localhost:5173'),
+    BACKEND_URL: z.string().default(() => vercelOrigin() ?? 'http://localhost:4000'),
     REDIS_URL: z.string().optional(),
     STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
     STORAGE_BUCKET: z.string().optional(),
@@ -68,5 +73,12 @@ export function env(): Env {
   return (cached ??= parseEnv());
 }
 export function allowedOrigins(): string[] {
-  return env().FRONTEND_URL.split(',').map((s) => s.trim()).filter(Boolean);
+  const origins = env().FRONTEND_URL.split(',').map((s) => s.trim()).filter(Boolean);
+  for (const h of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
+    if (h) {
+      const origin = `https://${h}`;
+      if (!origins.includes(origin)) origins.push(origin);
+    }
+  }
+  return origins;
 }

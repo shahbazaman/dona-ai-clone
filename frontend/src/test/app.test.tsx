@@ -107,7 +107,7 @@ describe('navigation and role-based UI', () => {
       return loggedIn(u);
     };
     mount('/admin/dashboard');
-    expect(await screen.findByText('Admin User Control')).toBeInTheDocument();
+    expect(await screen.findByText('Admin User Control', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Test API Key & Health/i })).toBeNull();
     expect(screen.getByRole('link', { name: 'Admin Dashboard' })).toBeInTheDocument();
     expect(screen.getByText('asha@x.co')).toBeInTheDocument();

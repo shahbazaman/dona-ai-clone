@@ -1,5 +1,6 @@
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
+import { connectDb } from './config/db.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { limits } from './middleware/rateLimit.js';
 import { requestId } from './middleware/requestId.js';
@@ -20,6 +21,11 @@ export function createApp(): Express {
   app.use(limits.global());
   app.use((req, res, next) => (req.path.startsWith('/api/storage/local') ? next() : express.json({ limit: '1mb' })(req, res, next)));
   app.use(cookieParser(), sanitizeInput);
+  // Ensure MongoDB is connected on cold-start requests in serverless runtimes (Vercel Functions).
+  app.use('/api', (req, _res, next) => {
+    if (process.env.NODE_ENV === 'test' || req.path === '/health') return next();
+    connectDb().then(() => next(), next);
+  });
   app.use('/api', buildRouter());
   app.use(notFoundHandler, errorHandler);
   return app;
