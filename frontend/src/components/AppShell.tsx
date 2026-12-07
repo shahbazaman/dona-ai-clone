@@ -76,10 +76,10 @@ export function AppShell() {
     </>
   );
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh overflow-x-hidden">
       <aside className={cn('fixed top-0 left-0 z-30 hidden h-dvh flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] md:flex', collapsed ? 'w-16' : 'w-60')}>{sidebar}</aside>
       {drawer && <div className="fixed inset-0 z-40 md:hidden"><div className="absolute inset-0 bg-black/40" onClick={() => setDrawer(false)} /><aside className="absolute top-0 left-0 flex h-dvh w-64 flex-col border-r bg-sidebar">{sidebar}</aside></div>}
-      <div className={cn('transition-[padding]', collapsed ? 'md:pl-16' : 'md:pl-60')}>
+      <div className={cn('min-w-0 transition-[padding]', collapsed ? 'md:pl-16' : 'md:pl-60')}>
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/90 px-4 backdrop-blur md:px-6">
           <button aria-label="Open menu" className="rounded-md p-2 hover:bg-accent md:hidden cursor-pointer" onClick={() => setDrawer(true)}><Menu className="size-5" /></button>
           <h1 className="text-base font-semibold">{title}</h1>

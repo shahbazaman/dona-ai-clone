@@ -29,7 +29,7 @@ const H = ({ icon: I, children }: { icon: typeof Info; children: React.ReactNode
 export default function CallDetailPage() {
   const { id = '' } = useParams(); const nav = useNavigate(); const qc = useQueryClient(); const { can, me } = useAuth();
   const [sp, setSp] = useSearchParams(); const urlLang = sp.get('lang') ?? '';
-  const [lang, setLang] = useState(urlLang); const [sync, setSync] = useState(true); const [t, setT] = useState(0); const [hist, setHist] = useState(false); const [del, setDel] = useState(false);
+  const [lang, setLang] = useState(urlLang); const [sync, setSync] = useState(true); const [t, setT] = useState(0); const [hist, setHist] = useState(false); const [del, setDel] = useState(false); const [dl, setDl] = useState('');
   const transcriptRef = useRef<HTMLDivElement>(null); const autoLangRef = useRef('');
   const { data, isLoading, error } = useQuery({ queryKey: ['call', id], queryFn: () => api<Detail>(`/recordings/${id}`), refetchInterval: (q) => (['completed', 'failed'].includes(q.state.data?.recording.status ?? '') ? false : 3000) });
   const list = useQuery({ queryKey: ['call-ids'], queryFn: () => api<{ items: { _id: string }[] }>('/recordings', { query: { pageSize: 100 } }) });
@@ -83,7 +83,7 @@ export default function CallDetailPage() {
         <Card><CardHeader><Info className="size-4 text-primary" /><CardTitle>Call Information</CardTitle></CardHeader><CardBody>
           <Row k="Agent" v={r.agentName} /><Row k="Contact" v={r.contactName} /><Row k="Phone" v={r.phoneNumber} /><Row k="Type" v={<Badge tone="info">{r.direction === 'in' ? 'In' : 'Out'}</Badge>} />
           <Row k="Duration" v={fmtDuration(r.duration)} /><Row k="Date" v={fmtDate(r.callDate)} /><Row k="Call status" v={r.callStatus ?? <StatusBadge status={r.status} />} /></CardBody></Card>
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Card><CardHeader><Hash className="size-4 text-primary" /><CardTitle>Analysis</CardTitle></CardHeader><CardBody>
             <div className="flex justify-around"><ScoreRing size={64} value={analysis?.headline?.professional} label="Professional" /><ScoreRing size={64} value={analysis?.headline?.happiness} label="Happiness" /><ScoreRing size={64} value={analysis?.headline?.service} label="Service" /></div>
             {analysis && !hasHeadline && (
@@ -105,7 +105,7 @@ export default function CallDetailPage() {
             {!!analysis?.performanceScores.length && <details open={!hasHeadline} className="text-xs"><summary className="cursor-pointer font-medium">Performance reasoning (AI-generated)</summary><ul className="mt-2 space-y-2">{analysis.performanceScores.map((p) => <li key={p.dimension}><b className="capitalize">{p.dimension.replace(/_/g, ' ')}</b>: {p.score ?? 'insufficient evidence'}<br /><span className="text-muted-foreground">{p.reason}</span>{p.evidence.map((e) => <blockquote key={e.quote} className="mt-1 border-l-2 pl-2 italic text-muted-foreground">“{e.quote}”</blockquote>)}</li>)}</ul></details>}
           </>) : <EmptyState title={busy ? 'Analysis in progress' : 'No analysis available'} />}
         </CardBody></Card>
-        <div ref={transcriptRef} className="flex flex-col"><Card className="flex flex-1 flex-col"><CardHeader className="flex-wrap justify-between"><div className="flex items-center gap-2"><FileText className="size-4 text-primary" /><CardTitle>Transcript</CardTitle></div>
+        <div ref={transcriptRef} className="flex min-w-0 flex-col"><Card className="flex flex-1 flex-col"><CardHeader className="flex-wrap justify-between"><div className="flex items-center gap-2"><FileText className="size-4 text-primary" /><CardTitle>Transcript</CardTitle></div>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />Sync</label></CardHeader>
           <CardBody className="flex-1 space-y-3">
             {transcript && <div className="flex flex-wrap items-center gap-2">
@@ -114,7 +114,7 @@ export default function CallDetailPage() {
               {translate.isPending && <span className="text-xs text-muted-foreground">Translating…</span>}
               {lang && lang !== transcript.originalLanguage && <Button size="sm" variant="ghost" loading={translate.isPending} onClick={() => translate.mutate(lang)}><Wand2 className="size-3.5" />Regenerate</Button>}
               <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(plain); toast.success('Copied'); }}><Copy className="size-3.5" />Copy</Button>
-              <div className="ml-auto flex gap-1">{(['txt', 'pdf', 'docx'] as const).map((f) => <Button key={f} size="sm" variant="outline" onClick={() => download(`/reports/recordings/${id}/${f}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`, `report.${f}`).catch((e) => toast.error(e.message))}><Download className="size-3.5" />{f.toUpperCase()}</Button>)}</div>
+              <div className="ml-auto flex flex-wrap gap-1">{(['txt', 'pdf', 'docx'] as const).map((f) => <Button key={f} size="sm" variant="outline" loading={dl === f} onClick={() => { setDl(f); void download(`/reports/recordings/${id}/${f}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`, `report.${f}`).catch((e) => toast.error(e.message)).finally(() => setDl('')); }}><Download className="size-3.5" />{f.toUpperCase()}</Button>)}</div>
             </div>}
             {transcript ? <div className="max-h-[32rem] space-y-3 overflow-y-auto pr-1" aria-label="Transcript">
               {view.map((s, i) => { const right = sides.indexOf(s.speakerId ?? '') !== 0; const active = sync && transcript.timestampsAvailable && s.start !== undefined && s.end !== undefined && t >= s.start && t < s.end;

@@ -1,7 +1,5 @@
 import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type PDFDocumentType from 'pdfkit';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import { Recording } from '../models/index.js';
@@ -54,17 +52,15 @@ function sections(d: Detail, lang?: string): { title: string; lines: string[] }[
   ];
 }
 
-function loadPdfKit(): typeof PDFDocumentType {
-  // Load CJS pdfkit lazily via createRequire so CJS bundlers (Vercel) avoid unicode-properties' top-level import.meta.url crash.
-  const baseUrl = import.meta.url || pathToFileURL(path.join(process.cwd(), 'package.json')).href;
-  const req = createRequire(baseUrl);
-  const mod = req('pdfkit') as { default?: typeof PDFDocumentType } | typeof PDFDocumentType;
+async function loadPdfKit(): Promise<typeof PDFDocumentType> {
+  // Static dynamic import so @vercel/nft bundles pdfkit + AFM font data while keeping module load lazy.
+  const mod = (await import('pdfkit')) as { default?: typeof PDFDocumentType } | typeof PDFDocumentType;
   return (typeof mod === 'function' ? mod : mod.default!) as typeof PDFDocumentType;
 }
 
-export function buildPdf(d: Detail, lang?: string): Promise<Buffer> {
+export async function buildPdf(d: Detail, lang?: string): Promise<Buffer> {
+  const PDFDocument = await loadPdfKit();
   return new Promise((resolve, reject) => {
-    const PDFDocument = loadPdfKit();
     const doc = new PDFDocument({ margin: 50, info: { Title: 'Call report' } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);

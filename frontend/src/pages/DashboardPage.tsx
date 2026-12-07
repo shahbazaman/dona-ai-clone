@@ -25,8 +25,13 @@ const useDash = (period: string, agent: string) => useQuery({
 
 function PeriodTabs({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div role="group" aria-label="Period" className="inline-flex flex-wrap rounded-lg border bg-card p-0.5">
-      {PERIODS.map(([k, l]) => <button key={k} aria-pressed={value === k} onClick={() => onChange(k)} className={cn('rounded-md px-3 py-1.5 text-xs cursor-pointer', value === k ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>{l}</button>)}
+    <div role="group" aria-label="Period" className="inline-flex w-full max-w-full flex-nowrap items-center overflow-x-auto rounded-lg border bg-card p-0.5 sm:w-auto">
+      {PERIODS.map(([k, l]) => (
+        <button key={k} aria-pressed={value === k} onClick={() => onChange(k)}
+          className={cn('shrink-0 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] cursor-pointer sm:px-3 sm:text-xs', value === k ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+          {l}
+        </button>
+      ))}
     </div>
   );
 }
@@ -71,11 +76,11 @@ export default function DashboardPage() {
             <Line dataKey="happiness" name="Happiness" stroke="#10b981" dot={false} /><Line dataKey="professional" name="Professional" stroke="#7c49e3" dot={false} /><Line dataKey="service" name="Service" stroke="#3b82f6" dot={false} /></LineChart></ResponsiveContainer> : <EmptyState title="No scored calls yet" />}</CardBody></Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card><CardHeader><CardTitle>Sentiment Distribution</CardTitle></CardHeader><CardBody className="space-y-3">
+        <Card className="min-w-0"><CardHeader><CardTitle>Sentiment Distribution</CardTitle></CardHeader><CardBody className="space-y-3">
           {sentTotal ? sent.map(([k, n]) => <div key={k} className="space-y-1"><div className="flex justify-between text-xs capitalize"><span>{k}</span><span>{n}</span></div><div className="h-2 rounded-full bg-muted"><div className={cn('h-2 rounded-full', k === 'positive' ? 'bg-emerald-500' : k === 'negative' ? 'bg-destructive' : 'bg-amber-400')} style={{ width: `${(n / sentTotal) * 100}%` }} /></div></div>) : <EmptyState title="No analysed calls yet" />}</CardBody></Card>
-        <Card className="lg:col-span-2"><CardHeader><CardTitle>Agent Performance</CardTitle><span className="text-xs text-muted-foreground">{data.agents.length} agents</span></CardHeader><CardBody className="px-0 pb-0">
-          {data.agents.length ? <Table><thead><tr><Th>Agent</Th><Th>Calls</Th><Th>Duration</Th><Th>Prof.</Th><Th>Happiness</Th><Th>Service</Th></tr></thead><tbody>
-            {data.agents.map((a) => <tr key={a.agent}><Td className="font-medium">{a.agent}</Td><Td>{a.calls}</Td><Td>{fmtDuration(a.durationSeconds)}</Td><Td>{a.professional ?? '—'}</Td><Td>{a.happiness ?? '—'}</Td><Td>{a.service ?? '—'}</Td></tr>)}</tbody></Table> : <EmptyState title="No agent data" />}</CardBody></Card>
+        <Card className="min-w-0 overflow-hidden lg:col-span-2"><CardHeader><CardTitle>Agent Performance</CardTitle><span className="ml-auto text-xs text-muted-foreground">{data.agents.length} agents</span></CardHeader><CardBody className="px-0 pb-0">
+          {data.agents.length ? <Table><thead><tr><Th className="px-3 py-2 sm:px-4">Agent</Th><Th className="px-2 py-2 sm:px-4">Calls</Th><Th className="px-2 py-2 sm:px-4">Duration</Th><Th className="px-2 py-2 sm:px-4">Prof.</Th><Th className="px-2 py-2 sm:px-4">Happiness</Th><Th className="px-2 py-2 sm:px-4">Service</Th></tr></thead><tbody>
+            {data.agents.map((a) => <tr key={a.agent}><Td className="px-3 py-2.5 font-medium whitespace-nowrap sm:px-4">{a.agent}</Td><Td className="px-2 py-2.5 sm:px-4">{a.calls}</Td><Td className="px-2 py-2.5 whitespace-nowrap sm:px-4">{fmtDuration(a.durationSeconds)}</Td><Td className="px-2 py-2.5 sm:px-4">{a.professional ?? '—'}</Td><Td className="px-2 py-2.5 sm:px-4">{a.happiness ?? '—'}</Td><Td className="px-2 py-2.5 sm:px-4">{a.service ?? '—'}</Td></tr>)}</tbody></Table> : <EmptyState title="No agent data" />}</CardBody></Card>
       </div>
       <p className="text-xs text-muted-foreground">Scores are AI-generated from transcripts and should be reviewed by a person.</p>
     </div>

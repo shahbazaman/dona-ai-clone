@@ -52,12 +52,40 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
   return json.data as T;
 }
 
-/** Downloads a protected file (reports) with the bearer token and saves it. */
-export async function download(path: string, fallbackName: string) {
-  const res = await fetch(`${BASE}/api${path}`, { credentials: 'include', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} });
-  if (!res.ok) throw new ApiError(res.status, 'Download failed');
+/** Downloads a protected file (reports) with automatic session refresh and mobile/iOS-friendly saving. */
+export async function download(path: string, fallbackName: string, retry = false): Promise<void> {
+  const res = await fetch(`${BASE}/api${path}`, {
+    credentials: 'include',
+    headers: { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}), 'X-Requested-With': 'XMLHttpRequest' },
+  });
+  if (res.status === 401 && !retry) {
+    if (await refreshSession()) return download(path, fallbackName, true);
+    accessToken = null; onAuthLost?.();
+  }
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw new ApiError(res.status, json?.error?.message ?? `Download failed (${res.status})`, json?.error?.code);
+  }
   const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const blob = await res.blob();
+  const isIos = typeof navigator !== 'undefined' && (/iP(ad|hone|od)/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  if (isIos && typeof navigator.share === 'function') {
+    try {
+      const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: name });
+        return;
+      }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  if (isIos && typeof window.open === 'function') {
+    const win = window.open(url, '_blank', 'noopener');
+    if (win) { setTimeout(() => URL.revokeObjectURL(url), 60_000); return; }
+  }
+  const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

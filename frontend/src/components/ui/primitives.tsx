@@ -2,7 +2,7 @@ import { forwardRef, useId, type HTMLAttributes, type InputHTMLAttributes, type 
 import { Inbox, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export const Card = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div className={cn('rounded-xl border bg-card text-card-foreground shadow-xs', className)} {...p} />;
+export const Card = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div className={cn('min-w-0 rounded-xl border bg-card text-card-foreground shadow-xs', className)} {...p} />;
 export const CardHeader = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div className={cn('flex items-center gap-2 px-5 pt-4', className)} {...p} />;
 export const CardTitle = ({ className, ...p }: HTMLAttributes<HTMLHeadingElement>) => <h3 className={cn('text-sm font-semibold', className)} {...p} />;
 export const CardBody = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div className={cn('px-5 pb-5 pt-3', className)} {...p} />;
@@ -65,6 +65,6 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
     </button>
   );
 }
-export const Table = ({ className, ...p }: HTMLAttributes<HTMLTableElement>) => <div className="overflow-x-auto"><table className={cn('w-full text-left text-sm', className)} {...p} /></div>;
+export const Table = ({ className, ...p }: HTMLAttributes<HTMLTableElement>) => <div className="w-full max-w-full overflow-x-auto"><table className={cn('w-full text-left text-sm', className)} {...p} /></div>;
 export const Th = ({ className, ...p }: HTMLAttributes<HTMLTableCellElement>) => <th scope="col" className={cn('section-label whitespace-nowrap border-b px-4 py-2.5 font-medium', className)} {...p} />;
 export const Td = ({ className, ...p }: HTMLAttributes<HTMLTableCellElement>) => <td className={cn('border-b px-4 py-3 align-middle', className)} {...p} />;
