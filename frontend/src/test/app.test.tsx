@@ -56,7 +56,7 @@ describe('authentication and routing', () => {
     expect(await screen.findByText('Total Calls', {}, { timeout: 8000 })).toBeInTheDocument(); // first lazy import of the chart bundle is slow
     expect(getAccessToken()).toBe('abc');
     expect(JSON.stringify({ ...localStorage })).not.toMatch(/abc/); expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/abc/);
-  });
+  }, 15_000);
   it('shows an API error message on bad credentials', async () => {
     handler = (u) => (u.includes('/auth/login') ? { status: 401, body: { success: false, error: { message: 'Invalid email or password' } } } : loggedOut(u)); mount('/login');
     await userEvent.type(await screen.findByLabelText('Email'), 'a@b.co'); await userEvent.type(screen.getByLabelText('Password'), 'x');
@@ -143,6 +143,16 @@ describe('navigation and role-based UI', () => {
     expect(link).toHaveAttribute('href', '/calls/r1'); expect(screen.getByText('1 calls')).toBeInTheDocument(); expect(screen.getByText('1:23')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Translate Sam to English' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Translate Sam to Malayalam' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sync call log now' })).toBeInTheDocument();
+  });
+  it('shows Install App button when browser install prompt is available', async () => {
+    handler = loggedOut; mount('/login');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    const ev = Object.assign(new Event('beforeinstallprompt'), { prompt: vi.fn(async () => undefined), userChoice: Promise.resolve({ outcome: 'accepted' as const }) });
+    window.dispatchEvent(ev);
+    const installBtns = await screen.findAllByRole('button', { name: /Install App/i });
+    await userEvent.click(installBtns[0]);
+    expect(ev.prompt).toHaveBeenCalledTimes(1);
   });
   it('auto-translates and displays translated transcript when opened with ?lang=', async () => {
     let translated = false;

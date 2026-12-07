@@ -30,8 +30,8 @@ export function createApp(): Express {
   app.use('/api', buildRouter());
   // Vercel Services ignores Vite SPA rewrites on sub-routes; serve cached frontend /index.html for client navigation/refreshes.
   if (process.env.VERCEL) {
-    const SPA_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
-    const STATIC_EXT_RE = /\.(?:js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|txt|xml|json)$/i;
+    const SPA_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' https: blob:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    const STATIC_EXT_RE = /\.(?:js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|txt|xml|json|webmanifest)$/i;
     let spaCache: { html: string; exp: number; origin: string } | undefined;
     app.get(/^\/(?!api(?:\/|$)).*/, async (req, res, next) => {
       if (STATIC_EXT_RE.test(req.path)) return next();

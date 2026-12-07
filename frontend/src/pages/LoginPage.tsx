@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 import { AuthLayout } from '@/components/AuthLayout';
+import { InstallAppButton } from '@/components/InstallAppButton';
 import { Button } from '@/components/ui/button';
 import { ErrorNote, Field, Input } from '@/components/ui/primitives';
 
@@ -38,6 +39,7 @@ export default function LoginPage() {
           ? <Link className="text-primary hover:underline" to="/register">Create an organization</Link>
           : <span className="text-muted-foreground">Invite-only access</span>}
       </div>
+      <InstallAppButton compact />
     </AuthLayout>
   );
 }

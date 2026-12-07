@@ -16,7 +16,12 @@ interface Dash {
   sentiment: Record<string, number>; languages: Record<string, number>; agentOptions: string[];
   agents: { agent: string; calls: number; durationSeconds: number; professional: number | null; happiness: number | null; service: number | null }[];
 }
-const useDash = (period: string, agent: string) => useQuery({ queryKey: ['dash', period, agent], queryFn: () => api<Dash>('/dashboard/stats', { query: { period, agent } }) });
+const useDash = (period: string, agent: string) => useQuery({
+  queryKey: ['dash', period, agent],
+  queryFn: () => api<Dash>('/dashboard/stats', { query: { period, agent } }),
+  refetchInterval: 10_000,
+  refetchIntervalInBackground: false,
+});
 
 function PeriodTabs({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (

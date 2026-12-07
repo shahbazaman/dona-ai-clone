@@ -36,7 +36,12 @@ const EMPTY_FORM = () => ({ email: '', name: '', role: 'member' as 'admin' | 'me
 
 export default function AdminDashboardPage() {
   const { me } = useAuth();
-  const { data, isLoading, error } = useQuery({ queryKey: ['admin-dashboard'], queryFn: () => api<AdminDashboardData>('/admin/dashboard') });
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['admin-dashboard'],
+    queryFn: () => api<AdminDashboardData>('/admin/dashboard'),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  });
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<GroupItem[]>('/user-groups') });
 
   const [search, setSearch] = useState('');

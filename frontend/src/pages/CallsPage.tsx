@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Filter, Languages, Search } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Filter, Languages, RefreshCw, Search } from 'lucide-react';
 import { api } from '@/lib/api';
 import { fmtDate, fmtDuration } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -18,10 +18,11 @@ export default function CallsPage() {
   const [f, setF] = useState({ q: '', agent: '', status: '', sentiment: '', direction: '', from: '', to: '' });
   const [open, setOpen] = useState(false); const [page, setPage] = useState(1);
   const [sort, setSort] = useState<{ key: 'callDate' | 'duration'; order: 'asc' | 'desc' }>({ key: 'callDate', order: 'desc' });
-  const { data, isLoading, error, isFetching } = useQuery({
+  const { data, isLoading, error, isFetching, refetch } = useQuery({
     queryKey: ['calls', f, page, sort], placeholderData: keepPreviousData,
     queryFn: () => api<List>('/recordings', { query: { ...f, from: f.from ? new Date(f.from) : undefined, to: f.to ? new Date(f.to + 'T23:59:59') : undefined, page, pageSize: PAGE, sort: sort.key, order: sort.order } }),
-    refetchInterval: (q) => (q.state.data?.items.some((i) => !['completed', 'failed'].includes(i.status)) ? 4000 : false),
+    refetchInterval: (q) => (q.state.data?.items.some((i) => !['completed', 'failed'].includes(i.status)) ? 4000 : 8000),
+    refetchIntervalInBackground: false,
   });
   const set = (k: keyof typeof f, v: string) => { setF((s) => ({ ...s, [k]: v })); setPage(1); };
   const toggleSort = (key: 'callDate' | 'duration') => setSort((s) => ({ key, order: s.key === key && s.order === 'desc' ? 'asc' : 'desc' }));
@@ -32,7 +33,11 @@ export default function CallsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" onClick={() => setOpen((o) => !o)} aria-expanded={open}><Filter className="size-4" />Filters</Button>
         <div className="relative w-full max-w-xs"><Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden /><Input aria-label="Search calls" className="pl-9" placeholder="Search agent, contact or phone" value={f.q} onChange={(e) => set('q', e.target.value)} /></div>
-        <span className="ml-auto text-sm text-muted-foreground">{data ? `${data.total} calls` : ''}{isFetching && ' · updating…'}</span>
+        <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+          <span>{data ? `${data.total} calls` : ''}</span>
+          <span className="text-xs">{isFetching ? '· syncing…' : '· auto-sync'}</span>
+          <Button variant="ghost" size="icon" aria-label="Sync call log now" title="Sync now" onClick={() => void refetch()}><RefreshCw className={isFetching ? 'size-4 animate-spin' : 'size-4'} /></Button>
+        </span>
       </div>
       {open && (
         <Card className="grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-6">

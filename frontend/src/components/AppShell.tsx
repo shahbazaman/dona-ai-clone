@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { AudioWaveform, Bell, ChevronLeft, CreditCard, FileText, Gauge, LayoutDashboard, ListChecks, LogOut, Menu, Moon, Phone, Plug, Settings, ShieldAlert, ShieldCheck, Sun, Upload, UserCog, Users, UsersRound, Building2, Cable } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { brand } from '@/config/brand';
 import { cn } from '@/lib/utils';
+import { InstallAppButton } from './InstallAppButton';
 import { Badge } from './ui/primitives';
 
 const groups = [
@@ -37,7 +39,23 @@ function Nav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () =>
 
 export function AppShell() {
   const { me, logout } = useAuth(); const { theme, toggle } = useTheme(); const loc = useLocation();
+  const qc = useQueryClient();
   const [collapsed, setCollapsed] = useState(false); const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    const syncOnReturn = () => {
+      if (document.visibilityState === 'visible') {
+        void Promise.all([
+          qc.invalidateQueries({ queryKey: ['calls'] }),
+          qc.invalidateQueries({ queryKey: ['call'] }),
+          qc.invalidateQueries({ queryKey: ['dash'] }),
+          qc.invalidateQueries({ queryKey: ['admin-dashboard'] }),
+          qc.invalidateQueries({ queryKey: ['queue'] }),
+        ]);
+      }
+    };
+    document.addEventListener('visibilitychange', syncOnReturn);
+    return () => document.removeEventListener('visibilitychange', syncOnReturn);
+  }, [qc]);
   const title = titles.find(([p]) => loc.pathname.startsWith(p))?.[1] ?? '';
   const initials = (me?.user.name ?? '?').split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase();
   const Brand = () => <div className="flex items-center gap-2 font-semibold"><span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground"><AudioWaveform className="size-4" /></span>{!collapsed && <span>{brand.name}</span>}</div>;
@@ -48,6 +66,7 @@ export function AppShell() {
         <button aria-label="Collapse sidebar" onClick={() => setCollapsed((c) => !c)} className="hidden rounded-md p-1 hover:bg-sidebar-accent md:block cursor-pointer"><ChevronLeft className={cn('size-4 transition-transform', collapsed && 'rotate-180')} /></button></div>
       <Nav collapsed={collapsed} onNavigate={() => setDrawer(false)} />
       <div className="space-y-1 border-t p-3">
+        <InstallAppButton sidebar collapsed={collapsed} />
         <NavLink to="/profile" onClick={() => setDrawer(false)} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-sidebar-accent">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold">{initials}</span>
           {!collapsed && <span className="min-w-0 text-xs"><span className="block truncate font-medium">{me?.user.name}</span><span className="block capitalize text-muted-foreground">{me?.user.role}</span></span>}
@@ -65,6 +84,7 @@ export function AppShell() {
           <button aria-label="Open menu" className="rounded-md p-2 hover:bg-accent md:hidden cursor-pointer" onClick={() => setDrawer(true)}><Menu className="size-5" /></button>
           <h1 className="text-base font-semibold">{title}</h1>
           <div className="ml-auto flex items-center gap-2">
+            <span className="md:hidden"><InstallAppButton compact /></span>
             {me?.organization.trialDaysLeft != null && <Badge tone="primary" className="hidden sm:inline-flex">{(me.organization.plan ?? 'trial')} ({me.organization.trialDaysLeft} days left)</Badge>}
             <button aria-label="Notifications" title="Notifications are not implemented yet" className="rounded-md p-2 hover:bg-accent cursor-not-allowed opacity-60"><Bell className="size-4" /></button>
             <button aria-label="Toggle theme" onClick={toggle} className="rounded-md p-2 hover:bg-accent cursor-pointer">{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}</button>
