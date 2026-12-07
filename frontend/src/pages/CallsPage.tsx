@@ -35,8 +35,11 @@ export default function CallsPage() {
         <div className="relative w-full max-w-xs"><Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden /><Input aria-label="Search calls" className="pl-9" placeholder="Search agent, contact or phone" value={f.q} onChange={(e) => set('q', e.target.value)} /></div>
         <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
           <span>{data ? `${data.total} calls` : ''}</span>
-          <span className="text-xs">{isFetching ? '· syncing…' : '· auto-sync'}</span>
-          <Button variant="ghost" size="icon" aria-label="Sync call log now" title="Sync now" onClick={() => void refetch()}><RefreshCw className={isFetching ? 'size-4 animate-spin' : 'size-4'} /></Button>
+          <span className="hidden text-xs sm:inline">{isFetching ? '· syncing…' : '· auto-sync'}</span>
+          <Button variant="outline" size="sm" aria-label="Sync call log" onClick={() => void refetch()} disabled={isFetching}>
+            <RefreshCw className={isFetching ? 'size-4 animate-spin' : 'size-4'} />
+            <span>{isFetching ? 'Syncing…' : 'Sync'}</span>
+          </Button>
         </span>
       </div>
       {open && (

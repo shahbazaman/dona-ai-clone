@@ -143,7 +143,7 @@ describe('navigation and role-based UI', () => {
     expect(link).toHaveAttribute('href', '/calls/r1'); expect(screen.getByText('1 calls')).toBeInTheDocument(); expect(screen.getByText('1:23')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Translate Sam to English' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Translate Sam to Malayalam' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sync call log now' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sync call log' })).toBeInTheDocument();
   });
   it('shows Install App button when browser install prompt is available', async () => {
     handler = loggedOut; mount('/login');
