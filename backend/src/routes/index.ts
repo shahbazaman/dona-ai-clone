@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import * as A from '../controllers/auth.js';
 import * as R from '../controllers/recordings.js';
 import * as M from '../controllers/misc.js';
+import * as N from '../controllers/notifications.js';
 import { adminDashboard, aiHealthCheck, aiUsage, apiKeys, billing, groups, integrations, orgProfile, privileges, queue, settings, templates, users } from '../controllers/admin.js';
 import { requireAdmin, requireAuth, requireDevice, requirePrivilege } from '../middleware/auth.js';
 import { limits } from '../middleware/rateLimit.js';
@@ -102,6 +103,9 @@ export function buildRouter(): Router {
   r.get('/billing', auth, requireAdmin, billing);
   r.get('/queue', auth, requirePrivilege('manage_queue'), queue.status);
   r.post('/queue/reprocess-failed', auth, requirePrivilege('manage_queue'), limits.ai(), queue.reprocessFailed);
+  r.get('/notifications', auth, N.list);
+  r.post('/notifications/read-all', auth, N.markAllRead);
+  r.post('/notifications/:id/read', auth, id, N.markRead);
 
   // Dev-only local storage endpoints, authenticated by signed token. Raw body, no JSON parsing.
   r.put('/storage/local/:token', express.raw({ type: () => false, limit: 0 }), R.localPut);

@@ -17,6 +17,8 @@ const orgSchema = new Schema(
         maxPerMin: { type: Number, default: 6, min: 1, max: 120 },
         intervalSec: { type: Number, default: 10, min: 1, max: 3600 },
         maxRetries: { type: Number, default: 3, min: 0, max: 10 },
+        autoRetryMax: { type: Number, default: 5, min: 0, max: 20 },
+        autoRetryIntervalSec: { type: Number, default: 300, min: 30, max: 86400 },
       },
       defaultTranslationLanguage: { type: String, default: '' }, // '' = no automatic translation
       preferredLanguages: { type: [String], default: ['en', 'ml', 'hi', 'ta', 'te', 'kn', 'ar'] },

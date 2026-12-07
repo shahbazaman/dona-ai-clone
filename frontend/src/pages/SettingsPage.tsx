@@ -6,7 +6,7 @@ import { AiHealthCard } from '@/components/AiHealthCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle, ErrorNote, Field, Input, PageLoader, Select, Switch } from '@/components/ui/primitives';
 
-interface S { demoMode: boolean; queue: { maxPerMin: number; intervalSec: number; maxRetries: number }; defaultTranslationLanguage: string; retentionDays: number; notifyOnFailure: boolean; ai: { provider: string; mock: boolean; model: string }; storage: string; limits: { maxUploadMb: number; maxDurationMin: number } }
+interface S { demoMode: boolean; queue: { maxPerMin: number; intervalSec: number; maxRetries: number; autoRetryMax?: number; autoRetryIntervalSec?: number }; defaultTranslationLanguage: string; retentionDays: number; notifyOnFailure: boolean; ai: { provider: string; mock: boolean; model: string }; storage: string; limits: { maxUploadMb: number; maxDurationMin: number } }
 const LANGS = [['', 'No automatic translation'], ['en', 'English'], ['ml', 'Malayalam'], ['hi', 'Hindi'], ['ta', 'Tamil'], ['te', 'Telugu'], ['kn', 'Kannada'], ['ar', 'Arabic']];
 
 export default function SettingsPage() {
@@ -20,15 +20,17 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4"><ErrorNote error={error} /><h2 className="text-lg font-semibold">System Settings</h2>
       <Card><CardBody className="flex items-center justify-between gap-4 pt-5"><div><p className="font-medium">Demo Mode</p><p className="text-xs text-muted-foreground">Show clearly-labelled sample data on the dashboard instead of your calls.</p></div><Switch label="Demo mode" checked={f.demoMode} onChange={(v) => setF({ ...f, demoMode: v })} /></CardBody></Card>
-      <Card><CardHeader><CardTitle>Queue Configuration</CardTitle></CardHeader><CardBody className="grid gap-3 sm:grid-cols-3">
+      <Card><CardHeader><CardTitle>Queue &amp; Auto-Retry Configuration</CardTitle></CardHeader><CardBody className="grid gap-3 sm:grid-cols-3">
         <Field label="Max calls / min">{(id) => <Input id={id} type="number" min={1} max={120} value={f.queue.maxPerMin} onChange={num('maxPerMin')} />}</Field>
         <Field label="Interval (s)">{(id) => <Input id={id} type="number" min={1} max={3600} value={f.queue.intervalSec} onChange={num('intervalSec')} />}</Field>
-        <Field label="Max retries">{(id) => <Input id={id} type="number" min={0} max={10} value={f.queue.maxRetries} onChange={num('maxRetries')} />}</Field>
-        <p className="text-[11px] text-muted-foreground sm:col-span-3">Retries apply to new jobs. Worker throughput is also bounded by the worker process settings.</p></CardBody></Card>
+        <Field label="Immediate retries">{(id) => <Input id={id} type="number" min={0} max={10} value={f.queue.maxRetries} onChange={num('maxRetries')} />}</Field>
+        <Field label="Failed call auto-retries" hint="Default: 5 attempts">{(id) => <Input id={id} type="number" min={0} max={20} value={f.queue.autoRetryMax ?? 5} onChange={num('autoRetryMax')} />}</Field>
+        <Field label="Auto-retry interval (s)" hint="Default: 300s (5 minutes)">{(id) => <Input id={id} type="number" min={30} max={86400} value={f.queue.autoRetryIntervalSec ?? 300} onChange={num('autoRetryIntervalSec')} />}</Field>
+        <p className="text-[11px] text-muted-foreground sm:col-span-3">Failed calls retry automatically at this interval up to the configured limit before sending an alert.</p></CardBody></Card>
       <Card><CardHeader><CardTitle>Language & retention</CardTitle></CardHeader><CardBody className="grid gap-3 sm:grid-cols-2">
         <Field label="Default translation language">{(id) => <Select id={id} value={f.defaultTranslationLanguage} onChange={(e) => setF({ ...f, defaultTranslationLanguage: e.target.value })}>{LANGS.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</Select>}</Field>
         <Field label="Keep recordings for (days)" hint="Default retention applied to new uploads">{(id) => <Input id={id} type="number" min={1} max={3650} value={f.retentionDays} onChange={(e) => setF({ ...f, retentionDays: Number(e.target.value) })} />}</Field>
-        <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={f.notifyOnFailure} onChange={(e) => setF({ ...f, notifyOnFailure: e.target.checked })} />Notify administrators when processing fails (stored preference; no email sending in this build)</label></CardBody></Card>
+        <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={f.notifyOnFailure} onChange={(e) => setF({ ...f, notifyOnFailure: e.target.checked })} />Notify administrators in the bell alerts &amp; browser notifications when processing fails after all retries</label></CardBody></Card>
       <AiHealthCard initialAi={{ ...f.ai, storage: f.storage }} />
       <p className="text-xs text-muted-foreground">Limits: max upload {f.limits.maxUploadMb} MB · max duration {f.limits.maxDurationMin} min. API keys and storage credentials are server environment variables and are never editable from the browser.</p>
       <Button loading={save.isPending} onClick={() => save.mutate(f)}>Save</Button></div>

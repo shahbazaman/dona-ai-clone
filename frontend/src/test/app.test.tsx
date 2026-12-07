@@ -34,6 +34,7 @@ const loggedIn: Handler = (u) => {
   if (u.includes('/auth/me')) return ok(ME);
   if (u.includes('/dashboard/stats')) return ok({ demo: false, stats: { totalCalls: 7, uniqueContacts: 3, incoming: 2, outgoing: 5, incomingNumbers: 1, outgoingNumbers: 2, talkSeconds: 600, avgDurationSeconds: 85, completed: 6, pending: 1, failed: 0 }, quality: { professional: 88, happiness: 80, service: 70 }, callsOverTime: [], qualityOverTime: [], sentiment: { positive: 4 }, languages: {}, agents: [], agentOptions: [] });
   if (u.includes('/recordings')) return ok({ items: [{ _id: 'r1', agentName: 'Sam', contactName: 'Priya', phoneNumber: '+911', direction: 'in', duration: 83, callDate: '2026-12-01T10:00:00Z', status: 'completed', sentiment: 'positive', scores: { professional: 90, happiness: 85, service: 80 } }], total: 1, page: 1, pageSize: 25 });
+  if (u.includes('/notifications')) return ok({ items: [], unreadCount: 0 });
   return undefined;
 };
 
@@ -144,6 +145,16 @@ describe('navigation and role-based UI', () => {
     expect(screen.getByRole('button', { name: 'Translate Sam to English' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Translate Sam to Malayalam' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sync call log' })).toBeInTheDocument();
+  });
+  it('shows unread notification badge and alert details when retries are exhausted', async () => {
+    handler = (u, init) => {
+      if (u.includes('/notifications')) return ok({ unreadCount: 1, items: [{ _id: 'n1', recordingId: 'r1', type: 'processing_failed', title: 'Processing failed after 5 retries', message: 'call.mp3: API quota exceeded', createdAt: new Date().toISOString() }] });
+      return loggedIn(u, init);
+    };
+    mount('/dashboard');
+    const bell = await screen.findByRole('button', { name: /Notifications \(1 unread\)/i });
+    await userEvent.click(bell);
+    expect(await screen.findByText('Processing failed after 5 retries')).toBeInTheDocument();
   });
   it('shows Install App button when browser install prompt is available', async () => {
     handler = loggedOut; mount('/login');

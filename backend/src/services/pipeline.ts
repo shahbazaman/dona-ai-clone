@@ -13,6 +13,7 @@ import { transcribe } from './ai/transcriptionService.js';
 import { translateSegments } from './ai/translationService.js';
 import { deriveHeadline, evaluatePerformance, extractInsights, summarize } from './ai/analysisServices.js';
 import { MIME_BY_KIND, detectAudioKind } from '../utils/audio.js';
+import { notifyProcessingExhausted } from './notificationService.js';
 import { logger } from '../utils/logger.js';
 
 type Stage = 'transcription_completed' | 'translation_completed' | 'analysis_completed' | 'completed';
@@ -115,13 +116,54 @@ export async function processRecording(recordingId: string, opts: { isLastAttemp
       })() : Promise.resolve(),
     ]);
     await setStatus(rec._id, 'analysis_completed', 'analysis');
-    await Recording.updateOne({ _id: rec._id }, { status: 'completed', $unset: { error: '' }, 'processing.completedAt': new Date(), 'processing.lastStage': 'completed' });
+    await Recording.updateOne(
+      { _id: rec._id },
+      { status: 'completed', $unset: { error: '', 'processing.nextRetryAt': '' }, 'processing.completedAt': new Date(), 'processing.lastStage': 'completed', 'processing.retryExhausted': false },
+    );
     return 'done';
   } catch (e) {
     const err = classifyError(e);
     logger.warn({ recordingId, code: err.code, transient: err.transient }, 'processing error'); // never log content
     const final = !err.transient || opts.isLastAttempt;
-    await Recording.updateOne({ _id: rec._id }, { status: final ? 'failed' : 'pending', error: err.message.slice(0, 480) });
+    if (!final) {
+      await Recording.updateOne({ _id: rec._id }, { status: 'pending', error: err.message.slice(0, 480) });
+      throw err;
+    }
+    const orgCfg = await Organization.findById(orgId).select('settings.queue settings.notifyOnFailure').lean();
+    const maxAutoRetries = orgCfg?.settings?.queue?.autoRetryMax ?? 5;
+    const retryIntervalSec = orgCfg?.settings?.queue?.autoRetryIntervalSec ?? 300;
+    const autoRetries = rec.processing?.autoRetries ?? 0;
+    if (autoRetries < maxAutoRetries) {
+      await Recording.updateOne(
+        { _id: rec._id },
+        {
+          status: 'failed',
+          error: err.message.slice(0, 480),
+          'processing.retryExhausted': false,
+          'processing.nextRetryAt': new Date(Date.now() + retryIntervalSec * 1000),
+        },
+      );
+    } else {
+      await Recording.updateOne(
+        { _id: rec._id },
+        {
+          status: 'failed',
+          error: err.message.slice(0, 480),
+          'processing.retryExhausted': true,
+          $unset: { 'processing.nextRetryAt': '' },
+        },
+      );
+      await notifyProcessingExhausted({
+        organizationId: orgId,
+        userId: rec.userId,
+        recordingId: rec._id,
+        filename: rec.filename,
+        contactName: rec.contactName,
+        attempts: autoRetries,
+        error: err.message,
+        notifyAdmins: orgCfg?.settings?.notifyOnFailure !== false,
+      }).catch((ne) => logger.warn({ err: (ne as Error).message }, 'failure notification error'));
+    }
     throw err;
   } finally {
     if (tmp) await rm(tmp, { recursive: true, force: true }); // temp audio removed on success AND failure

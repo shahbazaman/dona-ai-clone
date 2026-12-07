@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 
 interface Seg { start?: number; end?: number; speakerId?: string; text: string }
 interface Detail {
-  recording: { _id: string; agentName?: string; contactName?: string; phoneNumber?: string; direction: 'in' | 'out'; duration?: number; callDate: string; status: string; error?: string; callStatus?: string; source: string; language?: string; filename: string };
+  recording: { _id: string; agentName?: string; contactName?: string; phoneNumber?: string; direction: 'in' | 'out'; duration?: number; callDate: string; status: string; error?: string; callStatus?: string; source: string; language?: string; filename: string; processing?: { autoRetries?: number; nextRetryAt?: string; retryExhausted?: boolean } };
   transcript?: { segments: Seg[]; speakers: { id: string; label: string; role?: string }[]; originalLanguage?: string; timestampsAvailable?: boolean } | null;
   translations: { targetLanguage: string; translatedSegments: Seg[] }[];
   summary?: { overview?: string; actionItems: string[]; keyHighlights: string[]; keywords: string[]; keyPoints: string[]; outcome?: string; decisions: string[]; customerRequirements: string[]; followUpSuggestions: string[] } | null;
@@ -77,7 +77,19 @@ export default function CallDetailPage() {
         </div>
       </div>
       {busy && <div role="status" className="flex items-center justify-between gap-3 rounded-md border bg-card px-4 py-3 text-sm"><span><StatusBadge status={r.status} /> This call is being processed. The page updates automatically.</span>{r.status === 'pending' && <Button size="sm" variant="outline" loading={reprocess.isPending} onClick={() => reprocess.mutate()}><RefreshCw className="size-4" />Run now</Button>}</div>}
-      {r.status === 'failed' && <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"><span>Processing failed: {r.error ?? 'unknown error'}</span><Button size="sm" variant="outline" loading={reprocess.isPending} onClick={() => reprocess.mutate()}><RefreshCw className="size-4" />Retry</Button></div>}
+      {r.status === 'failed' && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <span>
+            Processing failed: {r.error ?? 'unknown error'}
+            {r.processing?.retryExhausted
+              ? ` · Stopped after ${r.processing.autoRetries ?? 5} automatic retries.`
+              : r.processing?.nextRetryAt
+                ? ` · Auto-retry ${(r.processing.autoRetries ?? 0) + 1} scheduled (${fmtDate(r.processing.nextRetryAt)}).`
+                : ''}
+          </span>
+          <Button size="sm" variant="outline" loading={reprocess.isPending} onClick={() => reprocess.mutate()}><RefreshCw className="size-4" />Retry</Button>
+        </div>
+      )}
       {analysis?.mock && <Badge tone="warning">Mock AI: these results are fake test data.</Badge>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card><CardHeader><Info className="size-4 text-primary" /><CardTitle>Call Information</CardTitle></CardHeader><CardBody>

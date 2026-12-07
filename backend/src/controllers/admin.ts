@@ -5,7 +5,7 @@ import { AIAnalysis, ApiKey, Device, Integration, Organization, ProcessingJob, R
 import { audit } from '../services/auditService.js';
 import { hashPassword, revokeAllSessions } from '../services/authService.js';
 import { createResetToken } from '../services/authService.js';
-import { enqueueRecording } from '../queue/queue.js';
+import { enqueueRecording, processDueRetries } from '../queue/queue.js';
 import { aiProvider, isMockAi } from '../services/ai/index.js';
 import { classifyError } from '../services/ai/retry.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -292,6 +292,7 @@ export const billing = asyncHandler(async (req, res) => {
 });
 export const queue = {
   status: asyncHandler(async (req, res) => {
+    void processDueRetries().catch(() => undefined);
     const o = await Organization.findById(org(req)).lean();
     const agg = await ProcessingJob.aggregate([{ $match: { organizationId: o?._id } }, { $group: { _id: '$status', n: { $sum: 1 } } }]);
     const c = Object.fromEntries(agg.map((x: { _id: string; n: number }) => [x._id, x.n]));
@@ -300,7 +301,7 @@ export const queue = {
   }),
   reprocessFailed: asyncHandler(async (req, res) => {
     const failed = await Recording.find({ organizationId: org(req), status: 'failed', deletedAt: { $exists: false } }).limit(100).select('_id userId').lean();
-    for (const r of failed) await enqueueRecording(String(r._id), org(req), String(r.userId));
+    for (const r of failed) await enqueueRecording(String(r._id), org(req), String(r.userId), { reprocess: true });
     await audit(req, 'queue.reprocess_failed', undefined, { count: failed.length }); ok(res, { requeued: failed.length });
   }),
 };

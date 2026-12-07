@@ -87,7 +87,13 @@ export const privilegesBody = z.strictObject({ privileges: z.array(z.enum(PRIVIL
 
 export const settingsBody = z.strictObject({
   demoMode: z.boolean().optional(),
-  queue: z.strictObject({ maxPerMin: z.number().int().min(1).max(120), intervalSec: z.number().int().min(1).max(3600), maxRetries: z.number().int().min(0).max(10) }).optional(),
+  queue: z.strictObject({
+    maxPerMin: z.number().int().min(1).max(120),
+    intervalSec: z.number().int().min(1).max(3600),
+    maxRetries: z.number().int().min(0).max(10),
+    autoRetryMax: z.number().int().min(0).max(20).optional(),
+    autoRetryIntervalSec: z.number().int().min(30).max(86400).optional(),
+  }).optional(),
   defaultTranslationLanguage: z.union([langCode, z.literal('')]).optional(),
   retentionDays: z.number().int().min(1).max(3650).optional(), notifyOnFailure: z.boolean().optional(),
   aiTokenBudget: z.number().int().min(0).max(1_000_000_000_000).nullable().optional(),

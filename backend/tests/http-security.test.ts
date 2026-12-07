@@ -15,7 +15,7 @@ describe('unauthenticated access', () => {
   const protectedRoutes: [string, string][] = [
     ['get', '/api/recordings'], ['get', '/api/recordings/' + 'c'.repeat(24)], ['delete', '/api/recordings/' + 'c'.repeat(24)],
     ['get', '/api/recordings/' + 'c'.repeat(24) + '/audio-url'], ['post', '/api/recordings/upload-url'], ['get', '/api/dashboard/stats'],
-    ['get', '/api/users'], ['get', '/api/settings'], ['get', '/api/queue'], ['get', '/api/devices'], ['get', '/api/auth/me'],
+    ['get', '/api/users'], ['get', '/api/settings'], ['get', '/api/queue'], ['get', '/api/notifications'], ['post', '/api/notifications/read-all'], ['get', '/api/devices'], ['get', '/api/auth/me'],
     ['get', '/api/reports/analytics/csv'], ['get', '/api/mobile/sync/history'], ['post', '/api/mobile/sync/init'],
   ];
   it.each(protectedRoutes)('%s %s -> 401', async (m, url) => {

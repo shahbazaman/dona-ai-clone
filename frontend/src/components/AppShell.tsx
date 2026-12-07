@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AudioWaveform, Bell, ChevronLeft, CreditCard, FileText, Gauge, LayoutDashboard, ListChecks, LogOut, Menu, Moon, Phone, Plug, Settings, ShieldAlert, ShieldCheck, Sun, Upload, UserCog, Users, UsersRound, Building2, Cable } from 'lucide-react';
+import { AudioWaveform, ChevronLeft, CreditCard, FileText, Gauge, LayoutDashboard, ListChecks, LogOut, Menu, Moon, Phone, Plug, Settings, ShieldAlert, ShieldCheck, Sun, Upload, UserCog, Users, UsersRound, Building2, Cable } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { brand } from '@/config/brand';
 import { cn } from '@/lib/utils';
 import { InstallAppButton } from './InstallAppButton';
+import { NotificationBell } from './NotificationBell';
 import { Badge } from './ui/primitives';
 
 const groups = [
@@ -50,6 +51,7 @@ export function AppShell() {
           qc.invalidateQueries({ queryKey: ['dash'] }),
           qc.invalidateQueries({ queryKey: ['admin-dashboard'] }),
           qc.invalidateQueries({ queryKey: ['queue'] }),
+          qc.invalidateQueries({ queryKey: ['notifications'] }),
         ]);
       }
     };
@@ -86,7 +88,7 @@ export function AppShell() {
           <div className="ml-auto flex items-center gap-2">
             <span className="md:hidden"><InstallAppButton compact /></span>
             {me?.organization.trialDaysLeft != null && <Badge tone="primary" className="hidden sm:inline-flex">{(me.organization.plan ?? 'trial')} ({me.organization.trialDaysLeft} days left)</Badge>}
-            <button aria-label="Notifications" title="Notifications are not implemented yet" className="rounded-md p-2 hover:bg-accent cursor-not-allowed opacity-60"><Bell className="size-4" /></button>
+            <NotificationBell />
             <button aria-label="Toggle theme" onClick={toggle} className="rounded-md p-2 hover:bg-accent cursor-pointer">{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}</button>
             <NavLink to="/profile" aria-label="Profile" className="grid size-8 place-items-center rounded-full bg-accent text-xs font-semibold">{initials}</NavLink>
           </div>

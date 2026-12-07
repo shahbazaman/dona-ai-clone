@@ -34,3 +34,14 @@ export const AuditLog = model('AuditLog', new Schema({
   action: { type: String, required: true }, targetType: String, targetId: String,
   ip: String, requestId: String, meta: Schema.Types.Mixed,
 }, { timestamps: { createdAt: true, updatedAt: false } }));
+
+export const Notification = model('Notification', new Schema({
+  organizationId: org,
+  userId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+  recordingId: { type: Schema.Types.ObjectId, ref: 'Recording', index: true },
+  type: { type: String, enum: ['processing_failed'], default: 'processing_failed' },
+  title: { type: String, required: true, maxlength: 160 },
+  message: { type: String, required: true, maxlength: 500 },
+  readAt: Date,
+}, { timestamps: true }));
+export type NotificationDoc = typeof Notification;

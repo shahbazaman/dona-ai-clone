@@ -4,7 +4,7 @@ import type { RecordingDoc } from '../models/Recording.js';
 import { hasPrivilege, type AuthCtx } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import { storage, newStorageKey } from './storage/index.js';
-import { enqueueRecording, ensureProcessing } from '../queue/queue.js';
+import { enqueueRecording, ensureProcessing, processDueRetries } from '../queue/queue.js';
 import { ALLOWED_EXT, MIME_BY_KIND, detectAudioKind, extOf, isAllowedClientMime, safeDisplayName } from '../utils/audio.js';
 import { badRequest, conflict, forbidden, notFound, tooLarge } from '../utils/errors.js';
 import { translateSegments } from './ai/translationService.js';
@@ -87,6 +87,7 @@ export interface ListQuery {
   language?: string; from?: Date; to?: Date; sort: 'callDate' | 'duration' | 'createdAt'; order: 'asc' | 'desc';
 }
 export async function listRecordings(a: AuthCtx, q: ListQuery) {
+  void processDueRetries().catch(() => undefined);
   const f: QueryFilter<RecordingDoc> = recordingScope(a);
   const and: QueryFilter<RecordingDoc>[] = [];
   if (q.q) { const re = new RegExp(escapeRe(q.q), 'i'); and.push({ $or: [{ agentName: re }, { contactName: re }, { phoneNumber: re }, { filename: re }] }); }

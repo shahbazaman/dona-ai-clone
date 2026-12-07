@@ -39,6 +39,10 @@ const recordingSchema = new Schema(
     },
     processing: {
       attempts: { type: Number, default: 0 },
+      autoRetries: { type: Number, default: 0 },
+      nextRetryAt: Date,
+      lastRetryAt: Date,
+      retryExhausted: { type: Boolean, default: false },
       startedAt: Date,
       completedAt: Date,
       lastStage: String,
@@ -51,5 +55,6 @@ const recordingSchema = new Schema(
 // Duplicate detection: same audio in the same organization only once (soft-deleted rows excluded).
 recordingSchema.index({ organizationId: 1, checksum: 1 }, { unique: true, partialFilterExpression: { checksum: { $type: 'string' }, deletedAt: { $exists: false } } });
 recordingSchema.index({ organizationId: 1, callDate: -1 });
+recordingSchema.index({ status: 1, 'processing.retryExhausted': 1, 'processing.nextRetryAt': 1 });
 export type RecordingDoc = InferSchemaType<typeof recordingSchema> & { _id: Types.ObjectId };
 export const Recording = model('Recording', recordingSchema);

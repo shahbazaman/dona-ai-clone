@@ -15,7 +15,7 @@ import { toJsonSchema } from '../src/services/ai/geminiClient.js';
 import { PerformanceSchema, SummarySchema, TranscriptionSchema } from '../src/services/ai/schemas.js';
 import { prompts, wrapTranscript } from '../src/services/ai/promptTemplates.js';
 import { periodRange } from '../src/services/dashboardService.js';
-import { uploadUrlBody, registerBody, recordingsQuery } from '../src/validators/schemas.js';
+import { uploadUrlBody, registerBody, recordingsQuery, settingsBody } from '../src/validators/schemas.js';
 import type { AuthCtx } from '../src/middleware/auth.js';
 
 const base = { MONGODB_URI: 'mongodb://x', JWT_SECRET: 'a'.repeat(32), ANDROID_SYNC_SECRET: 'b'.repeat(16) };
@@ -224,5 +224,14 @@ describe('dashboard periods', () => {
     const y = periodRange('yesterday', undefined, undefined, now);
     expect(y.from?.getDate()).toBe(2); expect(y.to?.getDate()).toBe(3);
     expect(periodRange('7d', undefined, undefined, now).from?.getDate()).toBe(26);
+  });
+});
+
+describe('auto-retry settings validation', () => {
+  it('accepts custom failed call retry interval and max attempts', () => {
+    const ok = settingsBody.safeParse({ queue: { maxPerMin: 6, intervalSec: 10, maxRetries: 3, autoRetryMax: 5, autoRetryIntervalSec: 300 } });
+    expect(ok.success).toBe(true);
+    const badInterval = settingsBody.safeParse({ queue: { maxPerMin: 6, intervalSec: 10, maxRetries: 3, autoRetryIntervalSec: 5 } });
+    expect(badInterval.success).toBe(false);
   });
 });

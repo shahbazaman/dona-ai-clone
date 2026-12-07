@@ -2,6 +2,7 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
 import { Organization, ProcessingJob, Recording } from '../models/index.js';
+import { notifyProcessingExhausted } from '../services/notificationService.js';
 import { processRecording } from '../services/pipeline.js';
 import { conflict } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -65,7 +66,14 @@ export async function enqueueRecording(recordingId: string, orgId: string, userI
   if (pendingForUser >= MAX_ACTIVE_PER_USER) throw conflict('Too many recordings are waiting to be processed. Please try again shortly.');
   const n = await ProcessingJob.countDocuments({ recordingId });
   const job = await ProcessingJob.create({ organizationId: orgId, recordingId, idempotencyKey: `process:${recordingId}:${n}`, status: 'pending' });
-  await Recording.updateOne({ _id: recordingId }, { status: 'pending', error: undefined });
+  await Recording.updateOne(
+    { _id: recordingId },
+    {
+      status: 'pending',
+      $unset: { error: '', 'processing.nextRetryAt': '' },
+      ...(opts.reprocess ? { 'processing.autoRetries': 0, 'processing.retryExhausted': false } : {}),
+    },
+  );
   const org = await Organization.findById(orgId).lean();
   const data: JobData = { jobId: String(job._id), recordingId, organizationId: orgId };
   const maxAttempts = (org?.settings?.queue?.maxRetries ?? 3) + 1;
@@ -138,4 +146,78 @@ export function startWorker(): Worker<JobData> {
 export async function queueCounts() {
   if (!env().REDIS_URL) return null;
   return getQueue().getJobCounts('waiting', 'active', 'failed', 'completed', 'delayed');
+}
+
+let lastRetrySweepAt = 0;
+let retrySweepBusy = false;
+
+/** Picks up failed recordings whose retry interval elapsed and re-queues them (up to org's max auto-retries, default 5). */
+export async function processDueRetries(): Promise<number> {
+  if (process.env.NODE_ENV === 'test' || retrySweepBusy) return 0;
+  const nowMs = Date.now();
+  if (nowMs - lastRetrySweepAt < 15_000) return 0;
+  lastRetrySweepAt = nowMs;
+  retrySweepBusy = true;
+  let queued = 0;
+  try {
+    const now = new Date(nowMs);
+    const legacyCutoff = new Date(nowMs - 5 * 60_000);
+    const recentFloor = new Date(nowMs - 7 * 86_400_000);
+    const due = await Recording.find({
+      status: 'failed',
+      deletedAt: { $exists: false },
+      'processing.retryExhausted': { $ne: true },
+      $or: [
+        { 'processing.nextRetryAt': { $lte: now } },
+        { 'processing.nextRetryAt': { $exists: false }, updatedAt: { $lte: legacyCutoff, $gte: recentFloor } },
+      ],
+    })
+      .sort({ 'processing.nextRetryAt': 1, updatedAt: 1 })
+      .limit(5)
+      .select('_id organizationId userId filename contactName error processing')
+      .lean();
+
+    for (const r of due) {
+      if (inFlight.has(String(r._id))) continue;
+      const org = await Organization.findById(r.organizationId).select('settings.queue settings.notifyOnFailure').lean();
+      const maxAutoRetries = org?.settings?.queue?.autoRetryMax ?? 5;
+      const currentRetries = r.processing?.autoRetries ?? 0;
+
+      if (currentRetries >= maxAutoRetries) {
+        await Recording.updateOne(
+          { _id: r._id, status: 'failed' },
+          { 'processing.retryExhausted': true, $unset: { 'processing.nextRetryAt': '' } },
+        );
+        await notifyProcessingExhausted({
+          organizationId: r.organizationId,
+          userId: r.userId,
+          recordingId: r._id,
+          filename: r.filename,
+          contactName: r.contactName,
+          attempts: currentRetries,
+          error: r.error ?? 'Processing failed',
+          notifyAdmins: org?.settings?.notifyOnFailure !== false,
+        }).catch(() => undefined);
+        continue;
+      }
+
+      const claimed = await Recording.findOneAndUpdate(
+        { _id: r._id, status: 'failed', 'processing.retryExhausted': { $ne: true } },
+        {
+          $set: { status: 'pending', 'processing.lastRetryAt': now },
+          $unset: { error: '', 'processing.nextRetryAt': '' },
+          $inc: { 'processing.autoRetries': 1 },
+        },
+        { new: true },
+      );
+      if (!claimed) continue;
+      await enqueueRecording(String(claimed._id), String(claimed.organizationId), String(claimed.userId));
+      queued++;
+    }
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'due retry sweep error');
+  } finally {
+    retrySweepBusy = false;
+  }
+  return queued;
 }
